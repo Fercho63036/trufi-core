@@ -531,8 +531,8 @@ class _ItineraryEtaBadge extends StatelessWidget {
     // `read`, not `watch`: the BlocBuilder scopes rebuilds to the badge.
     final cubit = context.read<VehicleEtaCubit?>();
     if (cubit == null) return const SizedBox.shrink();
-    final routeKey = etaRouteKeyForItinerary(itinerary);
-    if (routeKey == null) return const SizedBox.shrink();
+    final boarding = etaBoardingForItinerary(itinerary);
+    if (boarding == null) return const SizedBox.shrink();
     return BlocBuilder<VehicleEtaCubit, VehicleEtaState>(
       bloc: cubit,
       builder: (context, state) => Row(
@@ -542,8 +542,8 @@ class _ItineraryEtaBadge extends StatelessWidget {
             child: Padding(
               padding: _leadingGap,
               child: EtaBadge(
-                status: state.statusFor(routeKey),
-                eta: state.etaFor(routeKey),
+                status: state.statusForBoarding(boarding),
+                eta: state.etaForBoarding(boarding),
                 fetchedAt: state.fetchedAt,
               ),
             ),

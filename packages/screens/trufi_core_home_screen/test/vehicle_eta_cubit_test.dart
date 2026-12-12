@@ -40,14 +40,10 @@ void main() {
             'walk-only ride adds nothing',
       );
       expect(request.stopIds, {'sA', 'sC'});
-      expect(
-        request.boardingPoints,
-        {
-          '1:A': const TrufiLatLng(-17.39, -66.15),
-          '1:C': const TrufiLatLng(-17.39, -66.15),
-        },
-        reason: 'the source measures to the boarding stop, not to the rider',
-      );
+      expect(request.boardingPoints, {
+        '1:A': const TrufiLatLng(-17.39, -66.15),
+        '1:C': const TrufiLatLng(-17.39, -66.15),
+      }, reason: 'the source measures to the boarding stop, not to the rider');
 
       final state = cubit.state;
       expect(state.status, VehicleEtaStatus.ready);
@@ -382,6 +378,7 @@ void main() {
       );
       final request = buildVehicleEtaRequest(plan, etaOrigin)!;
       expect(request.routeIds, {'1:A', '1:B'});
+      expect(request.ambiguousRouteIds, {'1:A'});
       expect(request.stopIds, {'sA', 'sA2'});
       expect(request.boardingPoints, {
         '1:A': const TrufiLatLng(-17.40, -66.16),
@@ -454,6 +451,39 @@ void main() {
   });
 
   group('VehicleEtaState', () {
+    test(
+      'keeps boarding results separate and missing mappings unavailable',
+      () {
+        const first = VehicleEtaBoarding(
+          routeId: '1:A',
+          position: TrufiLatLng(-17.3, -66.1),
+          directionId: 0,
+        );
+        const second = VehicleEtaBoarding(
+          routeId: 'A',
+          position: TrufiLatLng(-17.4, -66.1),
+          directionId: 1,
+        );
+        const unknown = VehicleEtaBoarding(routeId: 'B');
+        final state = VehicleEtaState(
+          status: VehicleEtaStatus.ready,
+          etasByBoarding: {first: eta('1:A', 240), second: null},
+          unavailableBoardings: {unknown},
+        );
+        expect(state.etaForBoarding(first)!.eta, const Duration(seconds: 240));
+        expect(state.etaForBoarding(second), isNull);
+        expect(state.statusForBoarding(first), VehicleEtaStatus.ready);
+        expect(state.statusForBoarding(second), VehicleEtaStatus.noneNearby);
+        expect(state.statusForBoarding(unknown), VehicleEtaStatus.error);
+        expect(
+          state
+              .copyWith(status: VehicleEtaStatus.error)
+              .statusForBoarding(first),
+          VehicleEtaStatus.error,
+        );
+      },
+    );
+
     test('cooldownRemaining and canRefreshAt', () {
       final state = VehicleEtaState(
         status: VehicleEtaStatus.ready,

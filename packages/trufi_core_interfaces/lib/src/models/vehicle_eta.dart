@@ -65,6 +65,26 @@ class VehicleEta extends Equatable {
       'VehicleEta($routeId, ${eta.inSeconds}s, vehicle=$vehicleId)';
 }
 
+/// A first boarding, identified independently of the itinerary that uses it.
+class VehicleEtaBoarding extends Equatable {
+  const VehicleEtaBoarding({
+    required this.routeId,
+    this.position,
+    this.directionId,
+  });
+
+  final String routeId;
+  final TrufiLatLng? position;
+  final int? directionId;
+
+  @override
+  List<Object?> get props => [
+    stripGtfsFeedPrefix(routeId),
+    position,
+    directionId,
+  ];
+}
+
 /// One query: the rider's origin, the routes to answer for and, per route,
 /// the boarding point the planner picked. [stopIds] is an optional hint (the
 /// boarding stops' ids) for sources that estimate per stop instead of per
@@ -77,6 +97,8 @@ class VehicleEtaRequest extends Equatable {
     this.stopIds,
     this.boardingPoints,
     this.directions,
+    this.ambiguousRouteIds = const {},
+    this.boardings = const {},
   });
 
   /// Where the rider is (the plan's origin).
@@ -100,6 +122,13 @@ class VehicleEtaRequest extends Equatable {
   /// as [boardingPoints]). A source that knows which way each vehicle goes
   /// can drop the ones heading away (#1016). Optional.
   final Map<String, int>? directions;
+
+  /// Routes used by multiple first boardings at different points or directions.
+  /// Providers which cannot represent each separately must not guess.
+  final Set<String> ambiguousRouteIds;
+
+  /// Independent first boardings; older providers may ignore this field.
+  final Set<VehicleEtaBoarding> boardings;
 
   /// The boarding direction of [routeId], feed-prefix agnostic; null when
   /// the request does not know it.
@@ -137,6 +166,8 @@ class VehicleEtaRequest extends Equatable {
     stopIds,
     boardingPoints,
     directions,
+    ambiguousRouteIds,
+    boardings,
   ];
 }
 
@@ -149,6 +180,8 @@ class VehicleEtaSnapshot extends Equatable {
     required this.fetchedAt,
     this.source,
     Set<String>? routesWithVehicles,
+    this.etasByBoarding,
+    this.unavailableBoardings = const {},
   }) : _routesWithVehicles = routesWithVehicles;
 
   /// Snapshot with no estimates (the source answered, nothing matched).
@@ -170,6 +203,13 @@ class VehicleEtaSnapshot extends Equatable {
   /// (e.g. `realtime_vehicles`), for diagnostics only.
   final String? source;
 
+  /// Null means the provider answers by route using the legacy contract.
+  /// An entry with a null value means a valid query returned no estimate.
+  final Map<VehicleEtaBoarding, VehicleEta?>? etasByBoarding;
+
+  /// Boardings which could not be resolved safely.
+  final Set<VehicleEtaBoarding> unavailableBoardings;
+
   final Set<String>? _routesWithVehicles;
 
   /// Whether the source says which routes have vehicles reporting.
@@ -181,7 +221,14 @@ class VehicleEtaSnapshot extends Equatable {
   Set<String> get routesWithVehicles => _routesWithVehicles ?? const {};
 
   @override
-  List<Object?> get props => [etas, fetchedAt, source, _routesWithVehicles];
+  List<Object?> get props => [
+    etas,
+    fetchedAt,
+    source,
+    _routesWithVehicles,
+    etasByBoarding,
+    unavailableBoardings,
+  ];
 }
 
 /// Convenience queries on top of [VehicleEtaSnapshot.etas]. All route

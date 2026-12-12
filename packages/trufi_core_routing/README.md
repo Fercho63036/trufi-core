@@ -144,3 +144,29 @@ stop:
 
 `VehicleEtaSnapshot.empty(fetchedAt, routesWithVehicles: ...)` takes the same
 parameter.
+
+### TrufiBol passenger data through the planner
+
+`TrufiBolClient` calls the planner's `/api/trufibol/departure` and
+`/api/trufibol/notices` endpoints. Set `baseUrl` to the planner API root,
+for example `https://planner.example/api`. The API key belongs only on the
+planner server and must not be included in an application or this client.
+
+`TrufiBolEtaProvider` implements `VehicleEtaProvider` and takes a route
+resolver supplied by the application. The resolver must return an OSM
+relation only for a verified GTFS route and direction; return null when the
+match is unknown. The provider asks for the planned boarding point using
+exact-position mode. It answers separately for each first boarding point and direction. A boarding
+without a valid point or verified association is marked unavailable; an empty
+answer to a valid query means no vehicle was returned. Legacy route-based
+requests still skip ambiguous routes.
+The application must configure the provider explicitly; it does not replace
+OTP automatically. `TrufiBolClient.notices` exposes notices separately, but
+does not add an alerts screen.
+
+The client shares identical in-flight queries and caches successful answers
+for 15 seconds (departures) or 60 seconds (notices). It preserves numeric
+`Retry-After` on HTTP 429. Its cache is per client and matches exact URLs;
+it does not coordinate multiple clients, server instances or nearby positions
+that the upstream service may consider equivalent. Handle 429 and quota limits
+at deployment level as well. Close the client when its owner disposes it.

@@ -24,6 +24,20 @@ String? etaRouteKeyForItinerary(routing.Itinerary itinerary) {
   return leg == null ? null : etaRouteKeyForLeg(leg);
 }
 
+/// Identifies an itinerary's first boarding without mixing stops or directions.
+VehicleEtaBoarding? etaBoardingForItinerary(routing.Itinerary itinerary) {
+  final leg = itinerary.firstTransitLeg;
+  if (leg == null) return null;
+  final route = etaRouteKeyForLeg(leg);
+  if (route == null) return null;
+  final place = leg.fromPlace;
+  return VehicleEtaBoarding(
+    routeId: route,
+    position: place == null ? null : TrufiLatLng(place.lat, place.lon),
+    directionId: leg.directionId,
+  );
+}
+
 /// One request for the whole plan: every itinerary's first transit route
 /// (raw ids, as the planner reports them), their boarding stop ids as a
 /// hint and, per route, the boarding stop's coordinates (`leg.fromPlace`)
@@ -40,16 +54,31 @@ VehicleEtaRequest? buildVehicleEtaRequest(
   TrufiLatLng origin,
 ) {
   final routeIds = <String>{};
+  final boardings = <VehicleEtaBoarding>{};
   final stopIds = <String>{};
   final boardingPoints = <String, TrufiLatLng>{};
   final directions = <String, int>{};
+  final ambiguousRouteIds = <String>{};
+  final firstBoardings = <String, (TrufiLatLng?, int?)>{};
   for (final itinerary in plan.itineraries ?? const <routing.Itinerary>[]) {
     final leg = itinerary.firstTransitLeg;
     if (leg == null) continue;
     final routeKey = etaRouteKeyForLeg(leg);
     if (routeKey == null) continue;
     routeIds.add(routeKey);
+    boardings.add(etaBoardingForItinerary(itinerary)!);
     final boarding = leg.fromPlace;
+    final normalizedKey = stripGtfsFeedPrefix(routeKey);
+    final point = boarding == null
+        ? null
+        : TrufiLatLng(boarding.lat, boarding.lon);
+    final target = (point, leg.directionId);
+    final previous = firstBoardings[normalizedKey];
+    if (previous != null && previous != target) {
+      ambiguousRouteIds.add(routeKey);
+    } else {
+      firstBoardings[normalizedKey] = target;
+    }
     if (boarding == null) continue;
     final stopId = boarding.stopId;
     if (stopId != null && stopId.isNotEmpty) stopIds.add(stopId);
@@ -70,6 +99,8 @@ VehicleEtaRequest? buildVehicleEtaRequest(
     stopIds: stopIds.isEmpty ? null : stopIds,
     boardingPoints: boardingPoints.isEmpty ? null : boardingPoints,
     directions: directions.isEmpty ? null : directions,
+    ambiguousRouteIds: ambiguousRouteIds,
+    boardings: boardings,
   );
 }
 
@@ -180,7 +211,9 @@ class VehicleEtaCubit extends Cubit<VehicleEtaState> {
     emit(
       VehicleEtaState(
         status: VehicleEtaStatus.loading,
-        etasByRoute: state.etasByRoute,
+        etasByRoute: isRefresh ? state.etasByRoute : const {},
+        etasByBoarding: isRefresh ? state.etasByBoarding : null,
+        unavailableBoardings: isRefresh ? state.unavailableBoardings : const {},
         fetchedAt: state.fetchedAt,
         nextAllowedAt: _now().add(cooldown),
         hasRequest: true,
@@ -196,6 +229,8 @@ class VehicleEtaCubit extends Cubit<VehicleEtaState> {
         state.copyWith(
           status: VehicleEtaStatus.error,
           etasByRoute: const {},
+          etasByBoarding: const {},
+          unavailableBoardings: const {},
           error: e.toString(),
         ),
       );
@@ -213,6 +248,8 @@ class VehicleEtaCubit extends Cubit<VehicleEtaState> {
       VehicleEtaState(
         status: _answeredStatus(etas, routesWithVehicles),
         etasByRoute: etas,
+        etasByBoarding: snapshot.etasByBoarding,
+        unavailableBoardings: snapshot.unavailableBoardings,
         fetchedAt: snapshot.fetchedAt,
         nextAllowedAt: state.nextAllowedAt,
         hasRequest: true,

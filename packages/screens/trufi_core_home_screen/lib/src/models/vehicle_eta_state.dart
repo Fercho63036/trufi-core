@@ -39,6 +39,8 @@ class VehicleEtaState extends Equatable {
     this.error,
     this.hasRequest = false,
     this.routesWithVehicles,
+    this.etasByBoarding,
+    this.unavailableBoardings = const {},
   });
 
   final VehicleEtaStatus status;
@@ -46,6 +48,31 @@ class VehicleEtaState extends Equatable {
   /// Soonest estimate per route, keyed by the prefix-stripped route id (see
   /// `stripGtfsFeedPrefix`); look up with [etaFor].
   final Map<String, VehicleEta> etasByRoute;
+
+  /// Null for legacy providers; otherwise results are keyed by first boarding.
+  final Map<VehicleEtaBoarding, VehicleEta?>? etasByBoarding;
+  final Set<VehicleEtaBoarding> unavailableBoardings;
+
+  VehicleEta? etaForBoarding(VehicleEtaBoarding boarding) =>
+      etasByBoarding == null
+      ? etaFor(boarding.routeId)
+      : etasByBoarding![boarding];
+
+  VehicleEtaStatus statusForBoarding(VehicleEtaBoarding boarding) {
+    if (status == VehicleEtaStatus.error || status == VehicleEtaStatus.idle) {
+      return status;
+    }
+    if (etasByBoarding == null) return statusFor(boarding.routeId);
+    if (unavailableBoardings.contains(boarding)) return VehicleEtaStatus.error;
+    if (status != VehicleEtaStatus.loading &&
+        !etasByBoarding!.containsKey(boarding)) {
+      return VehicleEtaStatus.error;
+    }
+    if (status == VehicleEtaStatus.loading) return status;
+    return etasByBoarding![boarding] == null
+        ? VehicleEtaStatus.noneNearby
+        : VehicleEtaStatus.ready;
+  }
 
   /// `fetchedAt` of the last successful answer; kept while a refresh loads
   /// so the badge can show the previous value dimmed.
@@ -118,6 +145,8 @@ class VehicleEtaState extends Equatable {
     String? error,
     bool? hasRequest,
     Set<String>? routesWithVehicles,
+    Map<VehicleEtaBoarding, VehicleEta?>? etasByBoarding,
+    Set<VehicleEtaBoarding>? unavailableBoardings,
   }) {
     return VehicleEtaState(
       status: status ?? this.status,
@@ -127,6 +156,8 @@ class VehicleEtaState extends Equatable {
       error: error ?? this.error,
       hasRequest: hasRequest ?? this.hasRequest,
       routesWithVehicles: routesWithVehicles ?? this.routesWithVehicles,
+      etasByBoarding: etasByBoarding ?? this.etasByBoarding,
+      unavailableBoardings: unavailableBoardings ?? this.unavailableBoardings,
     );
   }
 
@@ -139,5 +170,7 @@ class VehicleEtaState extends Equatable {
     error,
     hasRequest,
     routesWithVehicles,
+    etasByBoarding,
+    unavailableBoardings,
   ];
 }
