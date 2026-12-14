@@ -59,3 +59,18 @@ export 'src/config/home_screen_config.dart';
 
 // Localizations
 export 'l10n/home_screen_localizations.dart';
+
+// Optional TrufiBol presentation (data services are in trufi_core_trufibol).
+export 'src/trufibol/home_screen_trufibol_config.dart';
+export 'src/trufibol/nearby_departures_cubit.dart';
+export 'src/trufibol/vehicle_tracking_cubit.dart';
+export 'src/trufibol/notices_cubit.dart';
+export 'src/trufibol/trufibol_polling_cubit.dart' show TrufiBolLoadState;
+export 'src/trufibol/nearby_departures_panel.dart';
+export 'src/trufibol/vehicle_tracking_panel.dart';
+export 'src/trufibol/notices_panel.dart';
+
+export 'src/trufibol/trufibol_geometry.dart';
+
+export 'src/trufibol/itinerary_identity.dart'
+    show TrufiBolItineraryResolver, TrufiBolItineraryIdentity;

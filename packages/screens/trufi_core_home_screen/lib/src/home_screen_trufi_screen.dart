@@ -13,6 +13,7 @@ import 'package:trufi_core_utils/trufi_core_utils.dart';
 
 import '../l10n/home_screen_localizations.dart';
 import 'config/home_screen_config.dart';
+import 'trufibol/home_screen_trufibol_config.dart';
 import 'cubit/route_planner_cubit.dart';
 import 'cubit/vehicle_eta_cubit.dart';
 import 'repository/home_screen_repository.dart';
@@ -24,6 +25,9 @@ import 'widgets/home_screen.dart';
 /// Home screen module for TrufiApp integration.
 class HomeScreenTrufiScreen extends TrufiScreen {
   final HomeScreenConfig config;
+
+  /// Optional arrivals/notices feature; injected services remain host-owned.
+  final HomeScreenTrufiBolConfig? trufiBol;
   late final HomeScreenRepository _repository;
 
   /// Callback when itinerary details are requested.
@@ -56,6 +60,7 @@ class HomeScreenTrufiScreen extends TrufiScreen {
 
   HomeScreenTrufiScreen({
     required this.config,
+    this.trufiBol,
     HomeScreenRepository? repository,
     this.onItineraryDetails,
     this.onStartNavigation,
@@ -100,6 +105,7 @@ class HomeScreenTrufiScreen extends TrufiScreen {
         Scaffold.of(context).openDrawer();
       },
       config: config,
+      trufiBol: trufiBol,
       onItineraryDetails: onItineraryDetails,
       onStartNavigation: onStartNavigation,
       onRouteTap: onRouteTap,

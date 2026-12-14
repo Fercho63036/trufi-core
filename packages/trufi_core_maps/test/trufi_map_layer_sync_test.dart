@@ -22,6 +22,9 @@ class _FakePlatform extends MapLibrePlatform {
 
   /// Every `setGeoJsonSource`: source id, in call order.
   final sent = <String>[];
+  final payloads = <String, Map<String, dynamic>>{};
+  final lineProperties = <String, Map<String, dynamic>>{};
+  final insertedBelow = <String, String?>{};
 
   int sentCount(String id) => sent.where((s) => s == id).length;
 
@@ -53,11 +56,32 @@ class _FakePlatform extends MapLibrePlatform {
     Map<String, dynamic> geojson,
   ) async {
     sent.add(sourceId);
+    payloads[sourceId] = geojson;
     await gate?.future;
   }
 
   @override
-  Future<void> addImage(String name, Uint8List bytes, [bool sdf = false]) async {
+  Future<void> addLineLayer(
+    String sourceId,
+    String layerId,
+    Map<String, dynamic> properties, {
+    String? belowLayerId,
+    String? sourceLayer,
+    double? minzoom,
+    double? maxzoom,
+    dynamic filter,
+    required bool enableInteraction,
+  }) async {
+    lineProperties[layerId] = properties;
+    insertedBelow[layerId] = belowLayerId;
+  }
+
+  @override
+  Future<void> addImage(
+    String name,
+    Uint8List bytes, [
+    bool sdf = false,
+  ]) async {
     addedImages.add(name);
   }
 
@@ -93,8 +117,10 @@ List<TrufiMarker> _markers(int count, {int? moved}) => [
     ),
 ];
 
-TrufiLayer _stops({int count = 800, int? moved}) =>
-    TrufiLayer(id: 'stops', markers: _markers(count, moved: moved));
+TrufiLayer _stops({int count = 800, int? moved}) => TrufiLayer(
+  id: 'stops',
+  markers: _markers(count, moved: moved),
+);
 
 TrufiLayer _route({double lastLat = -12.05}) => TrufiLayer(
   id: 'route',
@@ -155,6 +181,55 @@ void main() {
   tearDown(() {
     MapLibrePlatform.createInstance = () => MapLibreMethodChannel();
   });
+
+  testWidgets(
+    'line opacity reaches MapLibre and updates without changing RGB',
+    (tester) async {
+      final h = _Harness(tester);
+      TrufiLayer approach(double alpha) => TrufiLayer(
+        id: 'approach',
+        layerLevel: 999,
+        lines: [
+          TrufiLine(
+            id: 'prefix',
+            position: const [
+              latlng.LatLng(-12.05, -77.04),
+              latlng.LatLng(-12.04, -77.04),
+            ],
+            color: Colors.purple.withValues(alpha: alpha),
+            lineWidth: 3,
+          ),
+        ],
+      );
+      final main = TrufiLayer(
+        id: 'main',
+        layerLevel: 1000,
+        lines: _route().lines,
+      );
+      await h.mount([main]);
+      await h.rebuild([main, approach(.35)]);
+      expect(h.platform.insertedBelow['approach_solid'], 'main_dotted');
+      final properties = (h.platform.payloads['approach']!['features'] as List)
+          .single['properties'];
+      expect(properties['opacity'], closeTo(.35, .001));
+      expect(properties['color'], '#9c27b0');
+      expect(properties['width'], 3);
+      for (final suffix in ['solid', 'dotted']) {
+        expect(h.platform.lineProperties['approach_$suffix']!['line-opacity'], [
+          'get',
+          'opacity',
+        ]);
+      }
+      final before = h.platform.sentCount('approach');
+      await h.rebuild([_route(), approach(1)]);
+      expect(h.platform.sentCount('approach'), before + 1);
+      expect(
+        (h.platform.payloads['approach']!['features'] as List)
+            .single['properties']['opacity'],
+        1,
+      );
+    },
+  );
 
   group('TrufiMap sends a layer to MapLibre only when it changed', () {
     testWidgets('known positive: the first sync sends each layer', (
@@ -279,7 +354,10 @@ void main() {
         greaterThanOrEqualTo(1),
         reason: 'the new style has empty sources',
       );
-      expect(h.platform.sentCount('route') - routeBefore, greaterThanOrEqualTo(1));
+      expect(
+        h.platform.sentCount('route') - routeBefore,
+        greaterThanOrEqualTo(1),
+      );
     });
 
     testWidgets('the delayed 1 s retry sends every layer again and adds its '
@@ -431,15 +509,24 @@ void main() {
       final variants = <String, (TrufiLayer, TrufiLayer)>{
         'imageCacheKey': (
           TrufiLayer(id: 'x', markers: [marker()]),
-          TrufiLayer(id: 'x', markers: [marker(imageCacheKey: 'other')]),
+          TrufiLayer(
+            id: 'x',
+            markers: [marker(imageCacheKey: 'other')],
+          ),
         ),
         'alignment': (
           TrufiLayer(id: 'x', markers: [marker()]),
-          TrufiLayer(id: 'x', markers: [marker(alignment: Alignment.topCenter)]),
+          TrufiLayer(
+            id: 'x',
+            markers: [marker(alignment: Alignment.topCenter)],
+          ),
         ),
         'size': (
           TrufiLayer(id: 'x', markers: [marker()]),
-          TrufiLayer(id: 'x', markers: [marker(size: const Size(40, 40))]),
+          TrufiLayer(
+            id: 'x',
+            markers: [marker(size: const Size(40, 40))],
+          ),
         ),
         'rotation': (
           TrufiLayer(id: 'x', markers: [marker()]),
@@ -455,7 +542,10 @@ void main() {
         ),
         'line color': (
           TrufiLayer(id: 'x', lines: [line()]),
-          TrufiLayer(id: 'x', lines: [line(color: Colors.blue)]),
+          TrufiLayer(
+            id: 'x',
+            lines: [line(color: Colors.blue)],
+          ),
         ),
         'lineWidth': (
           TrufiLayer(id: 'x', lines: [line()]),

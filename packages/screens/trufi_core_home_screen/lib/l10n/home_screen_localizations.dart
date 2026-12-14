@@ -1008,6 +1008,342 @@ abstract class HomeScreenLocalizations {
   /// In en, this message translates to:
   /// **'See the service area'**
   String get showServiceAreaUnnamed;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming arrivals'**
+  String get trufiBolArrivals;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Transport notices'**
+  String get trufiBolNotices;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get trufiBolClose;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get trufiBolRefresh;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating arrivals'**
+  String get trufiBolLoading;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Last checked: {date}'**
+  String trufiBolUpdated(String date);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Last available estimate'**
+  String get trufiBolStale;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not access arrivals.'**
+  String get trufiBolUnauthorized;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Update pending.'**
+  String get trufiBolRateLimited;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No new information.'**
+  String get trufiBolNotFound;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not update arrivals.'**
+  String get trufiBolError;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Next attempt no earlier than {date} (Bolivia).'**
+  String trufiBolRetryAfter(String date);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No nearby vehicles.'**
+  String get trufiBolEmpty;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Outbound'**
+  String get trufiBolOutbound;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Return'**
+  String get trufiBolReturn;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'OSM variant {osm}'**
+  String trufiBolVariant(String osm);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {meters} m · {minutes} min walk'**
+  String trufiBolWalk(int meters, int minutes);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No confirmed boarding point.'**
+  String get trufiBolNoStop;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Arriving (estimated)'**
+  String get trufiBolArriving;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated arrival in {minutes} min'**
+  String trufiBolEta(int minutes);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'The query estimates you might reach the point on foot; this is not guaranteed.'**
+  String get trufiBolReachable;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'The query estimates you would not reach the point before this vehicle.'**
+  String get trufiBolUnreachable;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No estimate of whether you can catch this vehicle.'**
+  String get trufiBolReachUnknown;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Simulated test vehicle (SIM).'**
+  String get trufiBolSimulated;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait using this location as a reference'**
+  String get trufiBolUseReference;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for this vehicle'**
+  String get trufiBolSelect;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Your reference · boarding unconfirmed'**
+  String get trufiBolReference;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait here'**
+  String get trufiBolBoarding;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates at the chosen fixed point, without radius (street tolerance ±15 m). A different point requires a new selection.'**
+  String get trufiBolExactReference;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No new information.'**
+  String get trufiBolMissing;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'ETA is an estimate. Vehicle GPS positions are unavailable; the walking catchability estimate is not updated here either.'**
+  String get trufiBolEstimate;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Change vehicle or point'**
+  String get trufiBolChange;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No notices reported for these filters.'**
+  String get trufiBolNoNotices;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Validity ended'**
+  String get trufiBolExpired;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get trufiBolUpcoming;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get trufiBolActive;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'From {date} (Bolivia)'**
+  String trufiBolValidFrom(String date);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Until {date} (Bolivia)'**
+  String trufiBolValidTo(String date);
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No known end date'**
+  String get trufiBolOpenEnded;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting passenger location…'**
+  String get trufiBolLocating;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Location permission denied.'**
+  String get trufiBolPermissionDenied;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Location permission blocked. You can enable it in app settings.'**
+  String get trufiBolPermissionPermanent;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Device location is disabled.'**
+  String get trufiBolLocationDisabled;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to obtain a valid location. No arrivals were queried.'**
+  String get trufiBolLocationError;
+
+  /// TrufiBol arrivals and transport notices.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable location or retry'**
+  String get trufiBolLocationAction;
+
+  /// No description provided for @trufiBolSearchHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Search from my current location'**
+  String get trufiBolSearchHere;
+
+  /// No description provided for @trufiBolWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your trufi'**
+  String get trufiBolWaiting;
+
+  /// No description provided for @trufiBolStopWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop waiting'**
+  String get trufiBolStopWaiting;
+
+  /// No description provided for @trufiBolYouAreHere.
+  ///
+  /// In en, this message translates to:
+  /// **'You are here'**
+  String get trufiBolYouAreHere;
+
+  /// No description provided for @trufiBolRecenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Recenter waiting point'**
+  String get trufiBolRecenter;
+
+  /// No description provided for @trufiBolNoticesError.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not update notices.'**
+  String get trufiBolNoticesError;
+
+  /// No description provided for @trufiBolNoticesLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating notices'**
+  String get trufiBolNoticesLoading;
+
+  /// No description provided for @trufiBolNoticesStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Last available information'**
+  String get trufiBolNoticesStale;
+
+  /// No description provided for @trufiBolAlternative.
+  ///
+  /// In en, this message translates to:
+  /// **'Route option {number}'**
+  String trufiBolAlternative(int number);
+
+  /// No description provided for @trufiBolVehicleWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Vehicle wait'**
+  String get trufiBolVehicleWait;
+
+  /// No description provided for @trufiBolViewArrivals.
+  ///
+  /// In en, this message translates to:
+  /// **'View upcoming arrivals'**
+  String get trufiBolViewArrivals;
 }
 
 class _HomeScreenLocalizationsDelegate

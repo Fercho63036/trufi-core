@@ -69,6 +69,9 @@ class RoutingSegment {
         routeId: route.id,
         stopIds: stops.map((s) => s.id).toList(),
         headsign: json['headsign'] as String?,
+        shapeId: json['shapeId'] as String?,
+        candidateTripIds:
+            (json['candidateTripIds'] as List?)?.cast<String>() ?? const [],
       ),
       scheduledDuration: durationSeconds != null
           ? Duration(seconds: durationSeconds)
@@ -87,6 +90,8 @@ class RoutingSegment {
 
   Map<String, dynamic> toJson() => {
     'route': route.toJson(),
+    'shapeId': pattern.shapeId,
+    'candidateTripIds': pattern.candidateTripIds,
     'from': fromStop.toJson(),
     'to': toStop.toJson(),
     'stopCount': stopCount,

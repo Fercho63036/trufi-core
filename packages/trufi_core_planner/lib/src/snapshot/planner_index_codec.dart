@@ -89,7 +89,7 @@ class PlannerIndexCodec {
   /// bundle (parsed data and indices; calendar instants as year-month-day
   /// because the parser builds them in local time) and pins the digest, so a
   /// forgotten bump fails the suite.
-  static const int formatVersion = 2;
+  static const int formatVersion = 3;
 
   static const List<int> _magic = [0x54, 0x50, 0x49, 0x58]; // 'TPIX'
   static const List<int> _trailer = [0x58, 0x49, 0x50, 0x54]; // 'XIPT'
@@ -415,6 +415,13 @@ class PlannerIndexCodec {
       w.uintColumn([for (final p in patterns) pool.ref(p.routeId)]);
       w.uintColumn([for (final p in patterns) pool.ref(p.headsign)]);
       w.uintColumn([for (final p in patterns) pool.ref(p.shapeId)]);
+      w.uintColumn([for (final p in patterns) p.candidateTripIds.length]);
+      final candidateRefs = [
+        for (final p in patterns)
+          for (final id in p.candidateTripIds) pool.ref(id),
+      ];
+      w.u32(candidateRefs.length);
+      w.uintColumn(candidateRefs);
       w.uintColumn([for (final p in patterns) p.stopIds.length]);
       w.f64List([for (final p in patterns) p.minLat]);
       w.f64List([for (final p in patterns) p.minLon]);
@@ -900,6 +907,10 @@ class PlannerIndexCodec {
       final route = r.uintColumn(n);
       final headsign = r.uintColumn(n);
       final shape = r.uintColumn(n);
+      final candidateCounts = r.uintColumn(n);
+      final candidateTotal = r.u32();
+      final candidateRefs = r.uintColumn(candidateTotal);
+      var candidateAt = 0;
       final counts = r.uintColumn(n);
       final minLat = r.f64List(n);
       final minLon = r.f64List(n);
@@ -934,6 +945,15 @@ class PlannerIndexCodec {
           departureOffsets = departures.sublist(timedAt, timedAt + count);
           timedAt += count;
         }
+        final candidateCount = candidateCounts[i];
+        if (candidateAt + candidateCount > candidateTotal) {
+          throw const _Rejected('pattern candidates overflow');
+        }
+        final candidates = List<String>.generate(
+          candidateCount,
+          (k) => pool.required(candidateRefs[candidateAt + k]),
+        );
+        candidateAt += candidateCount;
         out.add(
           RoutePattern(
             id: i,
@@ -941,6 +961,7 @@ class PlannerIndexCodec {
             stopIds: stopIds,
             headsign: pool.optional(headsign[i]),
             shapeId: pool.optional(shape[i]),
+            candidateTripIds: candidates,
             cumDist: cumDist.sublist(at, at + count),
             arrivalOffsets: arrivalOffsets,
             departureOffsets: departureOffsets,
@@ -951,6 +972,9 @@ class PlannerIndexCodec {
           ),
         );
         at += count;
+      }
+      if (candidateAt != candidateTotal) {
+        throw const _Rejected('pattern candidates inconsistent');
       }
       if (at != total) throw const _Rejected('pattern table inconsistent');
       if (timedAt != timedTotal) {

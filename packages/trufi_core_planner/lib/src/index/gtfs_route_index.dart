@@ -14,6 +14,9 @@ class RoutePattern {
   final String? headsign;
   final String? shapeId;
 
+  /// All trips collapsed into this stop-sequence pattern, never just its first.
+  final List<String> candidateTripIds;
+
   /// Index assigned at build time. Used for in-memory connection lookups.
   /// `-1` for patterns deserialized from JSON (no connections available).
   final int id;
@@ -52,6 +55,7 @@ class RoutePattern {
     required this.stopIds,
     this.headsign,
     this.shapeId,
+    this.candidateTripIds = const [],
     this.id = -1,
     this.cumDist = const [],
     this.arrivalOffsets = const [],
@@ -124,6 +128,8 @@ class RoutePattern {
       stopIds: (json['stopIds'] as List).cast<String>(),
       headsign: json['headsign'] as String?,
       shapeId: json['shapeId'] as String?,
+      candidateTripIds:
+          (json['candidateTripIds'] as List?)?.cast<String>() ?? const [],
     );
   }
 
@@ -132,6 +138,7 @@ class RoutePattern {
     'stopIds': stopIds,
     'headsign': headsign,
     'shapeId': shapeId,
+    'candidateTripIds': candidateTripIds,
   };
 }
 
@@ -464,6 +471,7 @@ class GtfsRouteIndex {
           stopIds: stopIds,
           headsign: trip.headsign,
           shapeId: trip.shapeId,
+          candidateTripIds: <String>[trip.id],
           cumDist: cumDist,
           arrivalOffsets: timing.$1,
           departureOffsets: timing.$2,
@@ -478,6 +486,11 @@ class GtfsRouteIndex {
         for (final stopId in stopIds) {
           _stopToPatternIds.putIfAbsent(stopId, () => {}).add(patternId);
         }
+      } else {
+        routePatterns
+            .firstWhere((p) => _sameStopSequence(p.stopIds, stopIds))
+            .candidateTripIds
+            .add(trip.id);
       }
     }
   }

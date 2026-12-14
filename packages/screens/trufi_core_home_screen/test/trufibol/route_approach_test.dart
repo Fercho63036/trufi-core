@@ -1,0 +1,146 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:trufi_core_home_screen/src/trufibol/trufibol_geometry.dart';
+import 'package:trufi_core_home_screen/src/trufibol/trufibol_route_approach.dart';
+import 'package:trufi_core_routing/trufi_core_routing.dart';
+
+LatLng p(double x, [double y = 0]) => LatLng(y / 111195, x / 111195);
+Leg leg(List<LatLng> points) => Leg(
+  mode: 'BUS',
+  startTime: DateTime(2026),
+  endTime: DateTime(2026),
+  duration: Duration.zero,
+  distance: 0,
+  transitLeg: true,
+  decodedPoints: points,
+  fromPlace: Place(
+    name: 'board',
+    lat: points.first.latitude,
+    lon: points.first.longitude,
+  ),
+  toPlace: Place(
+    name: 'alight',
+    lat: points.last.latitude,
+    lon: points.last.longitude,
+  ),
+  route: const Route(id: 'test', color: '673AB7'),
+);
+TrufiBolRouteApproach? clip(List<LatLng> shape, List<LatLng> planned) =>
+    clipTrufiBolApproach(
+      TrufiBolRouteGeometry(points: shape, color: 'FF00AA'),
+      leg(planned),
+    );
+
+void main() {
+  test(
+    'clips inside edges, keeps original geometry and omits main and tail',
+    () {
+      final shape = [p(0), p(400)];
+      final planned = [p(100), p(300)];
+      final result = clip(shape, planned)!;
+      expect(result.color, '673AB7');
+      expect(result.segments.single.first, p(0));
+      expect(
+        result.segments
+            .expand((s) => s)
+            .every((v) => v.longitude < p(85).longitude),
+        isTrue,
+      );
+      expect(shape, [p(0), p(400)]);
+      expect(planned, [p(100), p(300)]);
+      expect(() => result.segments.first.clear(), throwsUnsupportedError);
+    },
+  );
+  test(
+    'accepts dense vertices without treating adjacent projections as visits',
+    () {
+      expect(
+        clip(
+          [for (var x = 0; x <= 400; x += 5) p(x.toDouble())],
+          [p(101), p(301)],
+        ),
+        isNotNull,
+      );
+    },
+  );
+  test(
+    'rejects reversed circulation and a wrong interior with matching ends',
+    () {
+      expect(clip([p(0), p(400)], [p(300), p(100)]), isNull);
+      expect(clip([p(0), p(400)], [p(100), p(200, 80), p(300)]), isNull);
+    },
+  );
+  test('matches full circular leg in order, not first nearest crossing', () {
+    final shape = [
+      p(-200),
+      p(0),
+      p(200),
+      p(200, 200),
+      p(0, 200),
+      p(0),
+      p(0, -200),
+    ];
+    final planned = [p(0), p(200), p(200, 200), p(0, 200), p(0)];
+    expect(clip(shape, planned), isNotNull);
+  });
+  test('uses interior direction at a repeated crossing', () {
+    final shape = [
+      p(-200),
+      p(0),
+      p(200, 200),
+      p(-200, 200),
+      p(0),
+      p(200, -200),
+    ];
+    expect(clip(shape, [p(0), p(100, -100)]), isNotNull);
+  });
+  test('identical repeated passages are ambiguous and never guessed', () {
+    final shape = [p(-200), p(0), p(200), p(200, 200), p(0, 200), p(0), p(200)];
+    expect(clip(shape, [p(0), p(200)]), isNull);
+  });
+  test('no wrapping a circle or reversing to force endpoint order', () {
+    final shape = [p(0), p(200), p(200, 200), p(0, 200), p(0)];
+    expect(clip(shape, [p(0, 100), p(0), p(100)]), isNull);
+  });
+  test('invalid, absent, degenerate or off-route evidence fails closed', () {
+    for (final shape in <List<LatLng>>[
+      [],
+      [p(0)],
+      [p(0), p(0)],
+      [const LatLng(95, 0), p(300)],
+    ]) {
+      expect(clip(shape, [p(100), p(200)]), isNull);
+    }
+    expect(clip([p(0), p(300)], [p(100, 50), p(200, 50)]), isNull);
+    final g = TrufiBolRouteGeometry(points: [p(0), p(300)]);
+    expect(
+      clipTrufiBolApproach(
+        g,
+        leg([p(100), p(200)]).copyWith(decodedPoints: []),
+      ),
+      isNull,
+    );
+    expect(
+      clipTrufiBolApproach(
+        g,
+        leg([p(100), p(200)]).copyWith(transitLeg: false),
+      ),
+      isNull,
+    );
+  });
+  test('boarding at shape start needs no extension', () {
+    expect(clip([p(0), p(300)], [p(0), p(200)]), isNull);
+  });
+  test('repeated prefix road is excised without bridging hidden sections', () {
+    final shape = [p(0), p(200), p(200, 100), p(-100, 100), p(-100), p(300)];
+    final result = clip(shape, [p(-100), p(300)])!;
+    expect(result.segments, hasLength(1));
+    expect(
+      result.segments.single.every((v) => v.latitude > p(0, 15).latitude),
+      isTrue,
+    );
+  });
+  test('work budget omits optional context for oversized geometry', () {
+    expect(clip([p(0), p(200000)], [p(100), p(199000)]), isNull);
+  });
+}

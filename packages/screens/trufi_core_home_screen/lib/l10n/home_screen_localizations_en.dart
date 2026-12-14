@@ -554,4 +554,195 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
 
   @override
   String get showServiceAreaUnnamed => 'See the service area';
+
+  @override
+  String get trufiBolArrivals => 'Upcoming arrivals';
+
+  @override
+  String get trufiBolNotices => 'Transport notices';
+
+  @override
+  String get trufiBolClose => 'Close';
+
+  @override
+  String get trufiBolRefresh => 'Refresh';
+
+  @override
+  String get trufiBolLoading => 'Updating arrivals';
+
+  @override
+  String trufiBolUpdated(String date) {
+    return 'Last checked: $date';
+  }
+
+  @override
+  String get trufiBolStale => 'Last available estimate';
+
+  @override
+  String get trufiBolUnauthorized => 'We could not access arrivals.';
+
+  @override
+  String get trufiBolRateLimited => 'Update pending.';
+
+  @override
+  String get trufiBolNotFound => 'No new information.';
+
+  @override
+  String get trufiBolError => 'We could not update arrivals.';
+
+  @override
+  String trufiBolRetryAfter(String date) {
+    return 'Next attempt no earlier than $date (Bolivia).';
+  }
+
+  @override
+  String get trufiBolEmpty => 'No nearby vehicles.';
+
+  @override
+  String get trufiBolOutbound => 'Outbound';
+
+  @override
+  String get trufiBolReturn => 'Return';
+
+  @override
+  String trufiBolVariant(String osm) {
+    return 'OSM variant $osm';
+  }
+
+  @override
+  String trufiBolWalk(int meters, int minutes) {
+    return '≈ $meters m · $minutes min walk';
+  }
+
+  @override
+  String get trufiBolNoStop => 'No confirmed boarding point.';
+
+  @override
+  String get trufiBolArriving => 'Arriving (estimated)';
+
+  @override
+  String trufiBolEta(int minutes) {
+    return 'Estimated arrival in $minutes min';
+  }
+
+  @override
+  String get trufiBolReachable =>
+      'The query estimates you might reach the point on foot; this is not guaranteed.';
+
+  @override
+  String get trufiBolUnreachable =>
+      'The query estimates you would not reach the point before this vehicle.';
+
+  @override
+  String get trufiBolReachUnknown =>
+      'No estimate of whether you can catch this vehicle.';
+
+  @override
+  String get trufiBolSimulated => 'Simulated test vehicle (SIM).';
+
+  @override
+  String get trufiBolUseReference => 'Wait using this location as a reference';
+
+  @override
+  String get trufiBolSelect => 'Wait for this vehicle';
+
+  @override
+  String get trufiBolReference => 'Your reference · boarding unconfirmed';
+
+  @override
+  String get trufiBolBoarding => 'Wait here';
+
+  @override
+  String get trufiBolExactReference =>
+      'Updates at the chosen fixed point, without radius (street tolerance ±15 m). A different point requires a new selection.';
+
+  @override
+  String get trufiBolMissing => 'No new information.';
+
+  @override
+  String get trufiBolEstimate =>
+      'ETA is an estimate. Vehicle GPS positions are unavailable; the walking catchability estimate is not updated here either.';
+
+  @override
+  String get trufiBolChange => 'Change vehicle or point';
+
+  @override
+  String get trufiBolNoNotices => 'No notices reported for these filters.';
+
+  @override
+  String get trufiBolExpired => 'Validity ended';
+
+  @override
+  String get trufiBolUpcoming => 'Upcoming';
+
+  @override
+  String get trufiBolActive => 'Active';
+
+  @override
+  String trufiBolValidFrom(String date) {
+    return 'From $date (Bolivia)';
+  }
+
+  @override
+  String trufiBolValidTo(String date) {
+    return 'Until $date (Bolivia)';
+  }
+
+  @override
+  String get trufiBolOpenEnded => 'No known end date';
+
+  @override
+  String get trufiBolLocating => 'Getting passenger location…';
+
+  @override
+  String get trufiBolPermissionDenied => 'Location permission denied.';
+
+  @override
+  String get trufiBolPermissionPermanent =>
+      'Location permission blocked. You can enable it in app settings.';
+
+  @override
+  String get trufiBolLocationDisabled => 'Device location is disabled.';
+
+  @override
+  String get trufiBolLocationError =>
+      'Unable to obtain a valid location. No arrivals were queried.';
+
+  @override
+  String get trufiBolLocationAction => 'Enable location or retry';
+
+  @override
+  String get trufiBolSearchHere => 'Search from my current location';
+
+  @override
+  String get trufiBolWaiting => 'Waiting for your trufi';
+
+  @override
+  String get trufiBolStopWaiting => 'Stop waiting';
+
+  @override
+  String get trufiBolYouAreHere => 'You are here';
+
+  @override
+  String get trufiBolRecenter => 'Recenter waiting point';
+
+  @override
+  String get trufiBolNoticesError => 'We could not update notices.';
+
+  @override
+  String get trufiBolNoticesLoading => 'Updating notices';
+
+  @override
+  String get trufiBolNoticesStale => 'Last available information';
+
+  @override
+  String trufiBolAlternative(int number) {
+    return 'Route option $number';
+  }
+
+  @override
+  String get trufiBolVehicleWait => 'Vehicle wait';
+
+  @override
+  String get trufiBolViewArrivals => 'View upcoming arrivals';
 }

@@ -35,6 +35,9 @@ class Leg extends Equatable {
     this.interlineWithPreviousLeg,
     this.headsign,
     this.tripPatternId,
+    this.tripId,
+    this.shapeId,
+    this.candidateTripIds = const [],
     this.directionId,
     this.serviceHours,
   });
@@ -60,6 +63,11 @@ class Leg extends Equatable {
   final bool? interlineWithPreviousLeg;
   final String? headsign;
   final String? tripPatternId;
+
+  /// Feed-scoped GTFS evidence, not an OSM relation or a pattern identifier.
+  final String? tripId;
+  final String? shapeId;
+  final List<String> candidateTripIds;
 
   /// GTFS `direction_id` of the trip (0/1), when the planner reports it.
   /// Lets a telemetry source keep only vehicles going the rider's way.
@@ -125,11 +133,13 @@ class Leg extends Equatable {
       interlineWithPreviousLeg: json['interlineWithPreviousLeg'] as bool?,
       headsign: json['headsign'] as String?,
       tripPatternId: json['tripPatternId'] as String?,
+      tripId: json['tripId'] as String?,
+      shapeId: json['shapeId'] as String?,
+      candidateTripIds:
+          (json['candidateTripIds'] as List?)?.cast<String>() ?? const [],
       directionId: (json['directionId'] as num?)?.toInt(),
       serviceHours: json['serviceHours'] != null
-          ? ServiceHours.fromJson(
-              json['serviceHours'] as Map<String, dynamic>,
-            )
+          ? ServiceHours.fromJson(json['serviceHours'] as Map<String, dynamic>)
           : null,
     );
   }
@@ -175,6 +185,9 @@ class Leg extends Equatable {
       'interlineWithPreviousLeg': interlineWithPreviousLeg,
       'headsign': headsign,
       'tripPatternId': tripPatternId,
+      'tripId': tripId,
+      'shapeId': shapeId,
+      'candidateTripIds': candidateTripIds,
       'directionId': directionId,
       'serviceHours': serviceHours?.toJson(),
     };
@@ -203,6 +216,9 @@ class Leg extends Equatable {
     bool? interlineWithPreviousLeg,
     String? headsign,
     String? tripPatternId,
+    String? tripId,
+    String? shapeId,
+    List<String>? candidateTripIds,
     int? directionId,
     ServiceHours? serviceHours,
   }) {
@@ -229,6 +245,9 @@ class Leg extends Equatable {
           interlineWithPreviousLeg ?? this.interlineWithPreviousLeg,
       headsign: headsign ?? this.headsign,
       tripPatternId: tripPatternId ?? this.tripPatternId,
+      tripId: tripId ?? this.tripId,
+      shapeId: shapeId ?? this.shapeId,
+      candidateTripIds: candidateTripIds ?? this.candidateTripIds,
       directionId: directionId ?? this.directionId,
       serviceHours: serviceHours ?? this.serviceHours,
     );
@@ -257,6 +276,9 @@ class Leg extends Equatable {
     routeLongName,
     headsign,
     tripPatternId,
+    tripId,
+    shapeId,
+    candidateTripIds,
     directionId,
   ];
 }

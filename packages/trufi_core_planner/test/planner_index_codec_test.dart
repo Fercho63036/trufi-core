@@ -832,10 +832,10 @@ void main() {
         );
         expect(text.split('\n').length, greaterThan(3000));
         final digest = PlannerIndexCodec.fingerprint(utf8.encode(text));
-        expect(PlannerIndexCodec.formatVersion, 2);
+        expect(PlannerIndexCodec.formatVersion, 3);
         expect(
           digest,
-          'ae629379caba60b6',
+          '972525521a1de0d0',
           reason:
               'the planner now builds or parses something different from the '
               'same GTFS — bump PlannerIndexCodec.formatVersion so cached '

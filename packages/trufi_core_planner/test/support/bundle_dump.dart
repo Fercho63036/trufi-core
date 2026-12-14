@@ -87,7 +87,7 @@ String describeBundle(PlannerIndexBundle b) {
   for (var i = 0; i < index.patternCount; i++) {
     final p = index.patternById(i);
     sb.writeln(
-      'P ${p.id}|${p.routeId}|${p.headsign}|${p.shapeId}|'
+      'P ${p.id}|${p.routeId}|${p.headsign}|${p.shapeId}|${p.candidateTripIds.join(',')}|'
       '${p.stopIds.join(',')}|${p.cumDist.join(',')}|'
       '${p.arrivalOffsets.join(',')}|${p.departureOffsets.join(',')}|'
       '${p.minLat},${p.minLon},${p.maxLat},${p.maxLon}',

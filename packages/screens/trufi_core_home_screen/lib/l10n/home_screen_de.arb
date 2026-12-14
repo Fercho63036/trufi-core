@@ -121,17 +121,53 @@
   "liveVehiclesStateOn": "Ein",
   "liveVehiclesStateOff": "Aus",
   "liveVehicleTitle": "Bus in Echtzeit",
-  "@liveVehicleTitle": {"description": "Fallback title of the tapped-vehicle info panel when the route is unknown"},
+  "@liveVehicleTitle": {
+    "description": "Fallback title of the tapped-vehicle info panel when the route is unknown"
+  },
   "liveVehicleRouteTitle": "Linie {route}",
-  "@liveVehicleRouteTitle": {"description": "Title of the tapped-vehicle info panel", "placeholders": {"route": {"type": "String", "example": "1132"}}},
+  "@liveVehicleRouteTitle": {
+    "description": "Title of the tapped-vehicle info panel",
+    "placeholders": {
+      "route": {
+        "type": "String",
+        "example": "1132"
+      }
+    }
+  },
   "liveVehicleLiveBadge": "LIVE",
-  "@liveVehicleLiveBadge": {"description": "Small badge marking the vehicle info as realtime"},
+  "@liveVehicleLiveBadge": {
+    "description": "Small badge marking the vehicle info as realtime"
+  },
   "liveVehicleSpeed": "{speed} km/h",
-  "@liveVehicleSpeed": {"description": "Speed row in the vehicle info panel", "placeholders": {"speed": {"type": "int", "example": "23"}}},
+  "@liveVehicleSpeed": {
+    "description": "Speed row in the vehicle info panel",
+    "placeholders": {
+      "speed": {
+        "type": "int",
+        "example": "23"
+      }
+    }
+  },
   "liveVehicleUpdatedSeconds": "Aktualisiert vor {seconds} s",
-  "@liveVehicleUpdatedSeconds": {"description": "Freshness row when the last report is under two minutes old", "placeholders": {"seconds": {"type": "int", "example": "12"}}},
+  "@liveVehicleUpdatedSeconds": {
+    "description": "Freshness row when the last report is under two minutes old",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
   "liveVehicleUpdatedMinutes": "Aktualisiert vor {minutes} min",
-  "@liveVehicleUpdatedMinutes": {"description": "Freshness row when the last report is minutes old", "placeholders": {"minutes": {"type": "int", "example": "3"}}},
+  "@liveVehicleUpdatedMinutes": {
+    "description": "Freshness row when the last report is minutes old",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
   "placeOrigin": "Start",
   "placeDestination": "Ziel",
   "providerNoOptions": "Der Anbieter \"{provider}\" hat keine konfigurierbaren Optionen.",
@@ -156,5 +192,68 @@
   "outsideServiceArea": "Du bist außerhalb von {name}",
   "showServiceArea": "{name} anzeigen",
   "outsideServiceAreaUnnamed": "Du bist außerhalb des Servicegebiets",
-  "showServiceAreaUnnamed": "Servicegebiet anzeigen"
+  "showServiceAreaUnnamed": "Servicegebiet anzeigen",
+  "trufiBolArrivals": "Nächste Ankünfte",
+  "trufiBolNotices": "Verkehrsmeldungen",
+  "trufiBolClose": "Schließen",
+  "trufiBolRefresh": "Aktualisieren",
+  "trufiBolLoading": "Ankünfte werden aktualisiert",
+  "trufiBolUpdated": "Zuletzt geprüft: {date}",
+  "trufiBolStale": "Letzte verfügbare Schätzung",
+  "trufiBolUnauthorized": "Ankünfte konnten nicht abgerufen werden.",
+  "trufiBolRateLimited": "Aktualisierung ausstehend.",
+  "trufiBolNotFound": "Keine neuen Informationen.",
+  "trufiBolError": "Ankünfte konnten nicht aktualisiert werden.",
+  "trufiBolRetryAfter": "Nächster Versuch frühestens {date} (Bolivien).",
+  "trufiBolEmpty": "Keine Fahrzeuge in der Nähe.",
+  "trufiBolOutbound": "Hinfahrt",
+  "trufiBolReturn": "Rückfahrt",
+  "trufiBolVariant": "OSM-Variante {osm}",
+  "trufiBolWalk": "≈ {meters} m · {minutes} Min. zu Fuß",
+  "trufiBolNoStop": "Kein bestätigter Einstiegspunkt.",
+  "trufiBolArriving": "Kommt gleich (geschätzt)",
+  "trufiBolEta": "Geschätzte Ankunft in {minutes} Min.",
+  "trufiBolReachable": "Laut Anfrage könntest du den Punkt zu Fuß erreichen. Dies ist nicht garantiert.",
+  "trufiBolUnreachable": "Laut Anfrage erreichst du den Punkt voraussichtlich nicht vor diesem Fahrzeug.",
+  "trufiBolReachUnknown": "Keine Schätzung verfügbar, ob du dieses Fahrzeug erreichen kannst.",
+  "trufiBolSimulated": "Simuliertes Testfahrzeug (SIM).",
+  "trufiBolUseReference": "Mit diesem Standort als Referenz warten",
+  "trufiBolSelect": "Auf dieses Fahrzeug warten",
+  "trufiBolReference": "Deine Referenz · Einstieg unbestätigt",
+  "trufiBolBoarding": "Hier warten",
+  "trufiBolExactReference": "Aktualisierung am gewählten festen Punkt, ohne Radius (Straßentoleranz ±15 m). Für einen anderen Punkt ist eine neue Auswahl nötig.",
+  "trufiBolMissing": "Keine neuen Informationen.",
+  "trufiBolEstimate": "Die ETA ist eine Schätzung. GPS-Positionen des Fahrzeugs sind nicht verfügbar. Auch die Erreichbarkeit zu Fuß wird hier nicht aktualisiert.",
+  "trufiBolChange": "Fahrzeug oder Punkt wechseln",
+  "trufiBolNoNotices": "Für diese Filter sind keine Meldungen vorhanden.",
+  "trufiBolExpired": "Gültigkeit beendet",
+  "trufiBolUpcoming": "Bevorstehend",
+  "trufiBolActive": "Aktiv",
+  "trufiBolValidFrom": "Ab {date} (Bolivien)",
+  "trufiBolValidTo": "Bis {date} (Bolivien)",
+  "trufiBolOpenEnded": "Kein Enddatum bekannt",
+  "trufiBolLocating": "Standort des Fahrgasts wird ermittelt…",
+  "trufiBolPermissionDenied": "Standortberechtigung verweigert.",
+  "trufiBolPermissionPermanent": "Standortberechtigung gesperrt. Du kannst sie in den App-Einstellungen aktivieren.",
+  "trufiBolLocationDisabled": "Der Gerätestandort ist deaktiviert.",
+  "trufiBolLocationError": "Kein gültiger Standort ermittelt. Es wurden keine Ankünfte abgefragt.",
+  "trufiBolLocationAction": "Standort aktivieren oder erneut versuchen",
+  "trufiBolSearchHere": "Von meinem aktuellen Standort suchen",
+  "trufiBolWaiting": "Warten auf deinen Trufi",
+  "trufiBolStopWaiting": "Warten beenden",
+  "trufiBolYouAreHere": "Du bist hier",
+  "trufiBolRecenter": "Wartepunkt zentrieren",
+  "trufiBolNoticesError": "Hinweise konnten nicht aktualisiert werden.",
+  "trufiBolNoticesLoading": "Hinweise werden aktualisiert",
+  "trufiBolNoticesStale": "Letzte verfügbare Informationen",
+  "trufiBolAlternative": "Streckenvariante {number}",
+  "@trufiBolAlternative": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "trufiBolVehicleWait": "Wartezeit auf das Fahrzeug",
+  "trufiBolViewArrivals": "Nächste Ankünfte anzeigen"
 }

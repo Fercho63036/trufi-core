@@ -1,0 +1,647 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
+import 'package:trufi_core_maps/trufi_core_maps.dart';
+import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
+import 'package:trufi_core_utils/trufi_core_utils.dart';
+import 'package:trufi_core_home_screen/src/trufibol/trufibol_panel.dart';
+import 'package:trufi_core_home_screen/src/trufibol/trufibol_layers.dart';
+
+import '../support/home_harness.dart';
+import 'fakes.dart';
+
+class FakeLocation extends LocationService {
+  LocationPermissionStatus permission = LocationPermissionStatus.granted;
+  LocationResult? fix = const LocationResult(
+    latitude: -17.39,
+    longitude: -66.15,
+  );
+  bool failed = false;
+  bool disposed = false;
+  @override
+  Future<LocationPermissionStatus> checkPermission() async => permission;
+  @override
+  Future<LocationPermissionStatus> requestPermission() async => permission;
+  @override
+  Future<LocationResult?> getCurrentLocation({
+    dynamic accuracy,
+    Duration? timeout,
+  }) async {
+    if (failed) throw Exception('fixture failure');
+    return fix;
+  }
+
+  @override
+  Future<bool> openAppSettings() async => true;
+  @override
+  Future<bool> openLocationSettings() async => true;
+  @override
+  void dispose() {
+    disposed = true;
+    super.dispose();
+  }
+}
+
+Future<void> pumpPanel(
+  WidgetTester tester,
+  HomeScreenTrufiBolConfig config, {
+  FakeLocation? location,
+  bool notices = false,
+  ValueChanged<List<TrufiLayer>>? onLayers,
+  Locale locale = const Locale('en'),
+  double scale = 1,
+  bool dark = false,
+  bool settle = true,
+  ValueListenable<bool>? hostAlive,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: locale,
+      localizationsDelegates: HomeScreenLocalizations.localizationsDelegates,
+      supportedLocales: HomeScreenLocalizations.supportedLocales,
+      theme: dark ? ThemeData.dark() : ThemeData.light(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            child: const Text('Open'),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              useRootNavigator: true,
+              isScrollControlled: true,
+              builder: (_) => TrufiBolPanel(
+                config: config,
+                hostAlive: hostAlive,
+                locationService: location ?? FakeLocation(),
+                initialNotices: notices,
+                onLayersChanged: onLayers ?? (_) {},
+                onPassengerLocation: (_) {},
+                onFocus: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open'));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+Future<void> removePanel(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump();
+}
+
+void main() {
+  installHomeTestDefaults();
+
+  test('HomeScreenTrufiScreen passes optional feature config to widget', () {
+    final config = configFor(FakeTrufiBolRepository());
+    final screen = HomeScreenTrufiScreen(
+      config: const HomeScreenConfig(),
+      trufiBol: config,
+    );
+    // Public constructor contract is additive; existing callers remain valid.
+    expect(screen.trufiBol, same(config));
+    expect(
+      HomeScreenTrufiScreen(config: const HomeScreenConfig()).trufiBol,
+      isNull,
+    );
+  });
+
+  testWidgets('existing HomeScreen has no feature controls or requests', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository();
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository(),
+      requestService: ScriptedPlanService(),
+    );
+    await pumpHome(tester, planner);
+    expect(find.byTooltip('Upcoming arrivals'), findsNothing);
+    expect(find.byTooltip('Transport notices'), findsNothing);
+    expect(repo.calls, isEmpty);
+    expect(repo.noticeCalls, isEmpty);
+    await removePanel(tester);
+    await planner.close();
+  });
+
+  testWidgets(
+    'HomeScreen removes independent arrivals and retains notices access',
+    (tester) async {
+      mockGeolocatorWithFix(const LatLng(-17.39, -66.15));
+      final repo = FakeTrufiBolRepository();
+      final planner = RoutePlannerCubit(
+        repository: MemoryHomeRepository(),
+        requestService: ScriptedPlanService(),
+      );
+      await pumpHome(
+        tester,
+        planner,
+        trufiBol: configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+      );
+      final previous = planner.state;
+      expect(find.byTooltip('Upcoming arrivals'), findsNothing);
+      await tester.tap(find.byTooltip('Transport notices'));
+      await tester.pumpAndSettle();
+      expect(repo.calls, isEmpty);
+      expect(repo.noticeCalls, hasLength(1));
+      expect(find.text('Obra en la avenida'), findsNWidgets(2));
+      expect(find.text('Upcoming arrivals'), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(identical(planner.state, previous), isTrue);
+      expect(repo.disposed, isFalse);
+      await removePanel(tester);
+      await planner.close();
+    },
+  );
+
+  for (final status in [
+    LocationPermissionStatus.denied,
+    LocationPermissionStatus.deniedForever,
+    LocationPermissionStatus.serviceDisabled,
+  ]) {
+    testWidgets('$status blocks API and offers location action', (
+      tester,
+    ) async {
+      final repo = FakeTrufiBolRepository();
+      final location = FakeLocation()..permission = status;
+      await pumpPanel(tester, configFor(repo), location: location);
+      expect(repo.calls, isEmpty);
+      expect(find.text('Enable location or retry'), findsOneWidget);
+      await removePanel(tester);
+      expect(location.disposed, isFalse);
+    });
+  }
+
+  for (final invalid in [
+    const LocationResult(latitude: 91, longitude: 0),
+    const LocationResult(latitude: double.nan, longitude: 0),
+    null,
+  ]) {
+    testWidgets('invalid/null location $invalid never queries arrivals', (
+      tester,
+    ) async {
+      final repo = FakeTrufiBolRepository();
+      await pumpPanel(
+        tester,
+        configFor(repo),
+        location: FakeLocation()..fix = invalid,
+      );
+      expect(repo.calls, isEmpty);
+      expect(find.textContaining('No arrivals were queried'), findsOneWidget);
+      await removePanel(tester);
+    });
+  }
+
+  testWidgets('location failure is retryable without an API fallback', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository();
+    final location = FakeLocation()..failed = true;
+    await pumpPanel(tester, configFor(repo), location: location);
+    expect(repo.calls, isEmpty);
+    location.failed = false;
+    await tester.tap(find.text('Enable location or retry'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(1));
+    await removePanel(tester);
+  });
+
+  testWidgets(
+    'empty is valid; fresh snapshot refreshError is still displayed',
+    (tester) async {
+      final repo = FakeTrufiBolRepository()
+        ..onDeparture = (_) async => snapshot(
+          departure(lines: []),
+          cache: true,
+          error: const TrufiBolException(TrufiBolErrorKind.network),
+        );
+      await pumpPanel(tester, configFor(repo));
+      expect(find.textContaining('No nearby vehicles.'), findsOneWidget);
+      expect(
+        find.textContaining('We could not update arrivals.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Last available estimate'), findsOneWidget);
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'stop absent requires explicit reference and never creates fake boarding',
+    (tester) async {
+      final repo = FakeTrufiBolRepository()
+        ..onDeparture = (_) async =>
+            snapshot(departure(lines: [departureLine(stop: false)]));
+      List<TrufiLayer> layers = [];
+      await pumpPanel(
+        tester,
+        configFor(repo),
+        onLayers: (value) => layers = value,
+      );
+      expect(layers, isEmpty);
+      await tester.ensureVisible(
+        find.text('Wait using this location as a reference'),
+      );
+      await tester.tap(find.text('Wait using this location as a reference'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.last.radius, isNull);
+      expect(repo.calls.last.lat, -17.39207);
+      expect(
+        find.text('Your reference · boarding unconfirmed'),
+        findsOneWidget,
+      );
+      expect(layers.single.markers.single.id, 'trufibol-selected-reference');
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets('plate missing shows original ETA and no automatic replacement', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository()
+      ..onDeparture = (call) async => snapshot(
+        call.osm == null
+            ? departure()
+            : departure(
+                lines: [
+                  departureLine(next: [arrival(plate: 'OTHER1', eta: 5)]),
+                ],
+              ),
+      );
+    await pumpPanel(tester, configFor(repo));
+    await tester.ensureVisible(find.text('Wait for this vehicle'));
+    await tester.tap(find.text('Wait for this vehicle'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No new information.'), findsOneWidget);
+    expect(find.text('Arriving (estimated)'), findsOneWidget);
+    expect(find.textContaining('OTHER1'), findsNothing);
+    expect(find.text('Last available estimate'), findsOneWidget);
+    await removePanel(tester);
+  });
+
+  testWidgets('background and covered route pause requests, resume once', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository();
+    await pumpPanel(tester, configFor(repo, clock: tester.binding.clock.now));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(minutes: 2));
+    expect(repo.calls, hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(2));
+    final navigator = Navigator.of(tester.element(find.byType(TrufiBolPanel)));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Cover')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final count = repo.calls.length;
+    await tester.pump(const Duration(minutes: 2));
+    expect(repo.calls, hasLength(count));
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(count + 1));
+    await removePanel(tester);
+  });
+
+  testWidgets('closing during a pending future discards response and layers', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository();
+    final pending = Completer<DataSnapshot<DepartureResponse>>();
+    repo.onDeparture = (_) => pending.future;
+    await pumpPanel(tester, configFor(repo), settle: false);
+    expect(repo.calls, hasLength(1));
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    pending.complete(snapshot(departure()));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 2));
+    expect(repo.calls, hasLength(1));
+    expect(tester.takeException(), isNull);
+    expect(repo.disposed, isFalse);
+    await removePanel(tester);
+  });
+
+  testWidgets(
+    'notices-only works without location; retains notices without points',
+    (tester) async {
+      final repo = FakeTrufiBolRepository();
+      List<TrufiLayer> layers = [];
+      await pumpPanel(
+        tester,
+        configFor(
+          repo,
+          departures: false,
+          notices: TrufiBolNoticesConfig(municipio: 1),
+        ),
+        location: FakeLocation()..permission = LocationPermissionStatus.denied,
+        onLayers: (value) => layers = value,
+      );
+      expect(repo.calls, isEmpty);
+      expect(repo.noticeCalls.single['municipio'], 1);
+      expect(find.text('Obra en la avenida'), findsNWidgets(2));
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.text('No known end date'), findsNWidgets(2));
+      expect(layers.single.id, 'trufibol-notices');
+      expect(layers.single.markers, hasLength(1));
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'tab visibility pauses arrivals; notice failure preserves selection',
+    (tester) async {
+      final repo = FakeTrufiBolRepository()
+        ..onNotices = () async =>
+            throw const TrufiBolException(TrufiBolErrorKind.network);
+      await pumpPanel(
+        tester,
+        configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+      );
+      await tester.ensureVisible(find.text('Wait for this vehicle'));
+      await tester.tap(find.text('Wait for this vehicle'));
+      await tester.pumpAndSettle();
+      final before = repo.calls.length;
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Transport notices'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 2));
+      expect(repo.calls, hasLength(before));
+      expect(
+        find.textContaining('We could not update notices.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Upcoming arrivals'));
+      await tester.pumpAndSettle();
+      expect(find.text('MiniBus · 9120SIM'), findsOneWidget);
+      expect(repo.calls.last.lat, -17.391);
+      expect(repo.calls.last.osm, 10692381);
+      expect(repo.calls.last.radius, isNull);
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets(
+    '401 stops both private views until host revalidates and reopens',
+    (tester) async {
+      final repo = FakeTrufiBolRepository()
+        ..onDeparture = (_) async =>
+            throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
+      await pumpPanel(
+        tester,
+        configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Transport notices'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 4));
+      expect(repo.calls, hasLength(1));
+      expect(repo.noticeCalls, isEmpty);
+      expect(
+        find.textContaining('We could not access arrivals.'),
+        findsWidgets,
+      );
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'explicit new location search changes radio query, not an active selection',
+    (tester) async {
+      final repo = FakeTrufiBolRepository();
+      final location = FakeLocation();
+      await pumpPanel(tester, configFor(repo), location: location);
+      location.fix = const LocationResult(latitude: -17.4, longitude: -66.2);
+      await tester.tap(find.text('Search from my current location'));
+      await tester.pumpAndSettle();
+      expect(repo.calls.last.lat, -17.4);
+      expect(repo.calls.last.lon, -66.2);
+      expect(repo.calls.last.radius, 300);
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets('notice validity expires visibly without requesting again', (
+    tester,
+  ) async {
+    final start = tester.binding.clock.now();
+    DateTime now() =>
+        fixtureTime.add(tester.binding.clock.now().difference(start));
+    final repo = FakeTrufiBolRepository()
+      ..onNotices = () async => snapshot(
+        NoticesResponse(
+          ok: true,
+          time: fixtureTime,
+          notices: [
+            notice(validTo: fixtureTime.add(const Duration(seconds: 10))),
+          ],
+        ),
+        ttl: const Duration(seconds: 60),
+      );
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        clock: now,
+        notices: TrufiBolNoticesConfig(municipio: 1),
+      ),
+    );
+    expect(find.text('Active'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Validity ended'), findsOneWidget);
+    expect(repo.noticeCalls, hasLength(1));
+    await removePanel(tester);
+  });
+
+  for (final reachable in [false, null, true]) {
+    testWidgets(
+      'reachable=$reachable preserves estimated ETA without technical text',
+      (tester) async {
+        final repo = FakeTrufiBolRepository()
+          ..onDeparture = (_) async => snapshot(
+            departure(
+              lines: [
+                departureLine(next: [arrival(reachable: reachable)]),
+              ],
+            ),
+          );
+        await pumpPanel(tester, configFor(repo));
+        expect(find.textContaining('catch'), findsNothing);
+        expect(find.textContaining('9120SIM'), findsOneWidget);
+        expect(find.textContaining('Arriving (estimated)'), findsOneWidget);
+        await removePanel(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'rapid change of plate cannot apply the previous pending answer',
+    (tester) async {
+      final repo = FakeTrufiBolRepository();
+      final firstTracking = Completer<DataSnapshot<DepartureResponse>>();
+      var trackedCalls = 0;
+      final source = departure(
+        lines: [
+          departureLine(
+            next: [
+              arrival(),
+              arrival(plate: 'OTHER2', eta: 6),
+            ],
+          ),
+        ],
+      );
+      repo.onDeparture = (call) async {
+        if (call.osm == null) return snapshot(source);
+        trackedCalls++;
+        return trackedCalls == 1 ? firstTracking.future : snapshot(source);
+      };
+      await pumpPanel(tester, configFor(repo));
+      await tester.ensureVisible(find.text('Wait for this vehicle').first);
+      await tester.tap(find.text('Wait for this vehicle').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.ensureVisible(find.text('Change vehicle or point'));
+      await tester.tap(find.text('Change vehicle or point'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Wait for this vehicle').last);
+      await tester.tap(find.text('Wait for this vehicle').last);
+      await tester.pumpAndSettle();
+      firstTracking.complete(
+        snapshot(
+          departure(
+            lines: [
+              departureLine(next: [arrival(plate: 'OTHER2', eta: 99)]),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panel = tester.widget<VehicleTrackingPanel>(
+        find.byType(VehicleTrackingPanel),
+      );
+      expect(panel.cubit.selection.vehicle.plate, 'OTHER2');
+      expect(panel.cubit.lastArrival.etaMin, 6);
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets(
+    'destroyed host stops its root modal even if navigator survives',
+    (tester) async {
+      final repo = FakeTrufiBolRepository();
+      final hostAlive = ValueNotifier(true);
+      await pumpPanel(tester, configFor(repo), hostAlive: hostAlive);
+      hostAlive.value = false;
+      await tester.pumpAndSettle();
+      expect(find.byType(TrufiBolPanel), findsNothing);
+      await tester.pump(const Duration(minutes: 2));
+      expect(repo.calls, hasLength(1));
+      hostAlive.dispose();
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets('enabled HomeScreen retains wide side panel and existing map', (
+    tester,
+  ) async {
+    mockGeolocatorWithFix(const LatLng(-17.39, -66.15));
+    final repo = FakeTrufiBolRepository();
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository(),
+      requestService: ScriptedPlanService(),
+    );
+    final moves = await pumpHome(
+      tester,
+      planner,
+      trufiBol: configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+      physicalSize: const Size(2048, 1536),
+      devicePixelRatio: 2,
+    );
+    expect(find.byTooltip('Upcoming arrivals'), findsNothing);
+    await tester.tap(find.byTooltip('Transport notices'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(moves.layers.any((layer) => layer.id == 'trufibol-notices'), isTrue);
+    expect(repo.calls, isEmpty);
+    expect(repo.noticeCalls, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await removePanel(tester);
+    await planner.close();
+  });
+
+  for (final locale in ['en', 'es', 'de']) {
+    testWidgets('$locale dark theme and 2x text fit without overflow', (
+      tester,
+    ) async {
+      final repo = FakeTrufiBolRepository();
+      await pumpPanel(
+        tester,
+        configFor(repo),
+        locale: Locale(locale),
+        scale: 2,
+        dark: true,
+      );
+      expect(tester.takeException(), isNull);
+      expect(repo.calls, hasLength(1));
+      await removePanel(tester);
+    });
+  }
+
+  testWidgets(
+    'layers retain original planner layers and only mark real points',
+    (tester) async {
+      late List<TrufiLayer> layers;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates:
+              HomeScreenLocalizations.localizationsDelegates,
+          supportedLocales: HomeScreenLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              layers = buildTrufiBolLayers(
+                context: context,
+                lines: [departureLine()],
+                notices: [notice(), notice(id: 2, point: false)],
+              );
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      expect(layers.map((l) => l.id), [
+        'trufibol-boarding',
+        'trufibol-notices',
+      ]);
+      expect(layers.expand((l) => l.markers), hasLength(2));
+      expect(layers.expand((l) => l.lines), isEmpty);
+      expect(
+        layers.first.markers.single.position,
+        const LatLng(-17.391, -66.154),
+      );
+      await removePanel(tester);
+    },
+  );
+}

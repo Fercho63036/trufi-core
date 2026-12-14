@@ -41,6 +41,7 @@ class ItineraryList extends StatefulWidget {
 
   /// [ItineraryDetailContent.showStops] of the inline detail (#1057).
   final bool showStops;
+  final Widget Function(routing.Itinerary itinerary)? arrivalsBuilder;
 
   const ItineraryList({
     super.key,
@@ -52,6 +53,7 @@ class ItineraryList extends StatefulWidget {
     this.showDetailOnLoad = false,
     this.onDetailStateChanged,
     this.showStops = true,
+    this.arrivalsBuilder,
   });
 
   @override
@@ -249,6 +251,7 @@ class _ItineraryListState extends State<ItineraryList> {
 
     return ItineraryDetailContent(
       itinerary: itinerary,
+      arrivals: widget.arrivalsBuilder?.call(itinerary),
       shrinkWrap: widget.shrinkWrap,
       showStops: widget.showStops,
       onBack: _hideDetails,
@@ -322,6 +325,9 @@ class _ItineraryListState extends State<ItineraryList> {
                 key: _cardKey(groupIndex),
                 itinerary: face,
                 isSelected: containsSelection,
+                arrivals: containsSelection
+                    ? widget.arrivalsBuilder?.call(face)
+                    : null,
                 slotRoutes: group.slotRoutes,
                 onTap: () {
                   cubit.selectItinerary(face);
@@ -382,6 +388,9 @@ class _ItineraryListState extends State<ItineraryList> {
             key: _cardKey(itemIndex),
             itinerary: itinerary,
             isSelected: isSelected,
+            arrivals: isSelected
+                ? widget.arrivalsBuilder?.call(itinerary)
+                : null,
             onTap: () {
               cubit.selectItinerary(itinerary);
               // Show details inline or use custom callback

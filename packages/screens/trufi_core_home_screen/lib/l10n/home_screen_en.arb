@@ -615,17 +615,53 @@
     "description": "Secondary label when the live vehicles toggle is disabled"
   },
   "liveVehicleTitle": "Live bus",
-  "@liveVehicleTitle": {"description": "Fallback title of the tapped-vehicle info panel when the route is unknown"},
+  "@liveVehicleTitle": {
+    "description": "Fallback title of the tapped-vehicle info panel when the route is unknown"
+  },
   "liveVehicleRouteTitle": "Route {route}",
-  "@liveVehicleRouteTitle": {"description": "Title of the tapped-vehicle info panel", "placeholders": {"route": {"type": "String", "example": "1132"}}},
+  "@liveVehicleRouteTitle": {
+    "description": "Title of the tapped-vehicle info panel",
+    "placeholders": {
+      "route": {
+        "type": "String",
+        "example": "1132"
+      }
+    }
+  },
   "liveVehicleLiveBadge": "LIVE",
-  "@liveVehicleLiveBadge": {"description": "Small badge marking the vehicle info as realtime"},
+  "@liveVehicleLiveBadge": {
+    "description": "Small badge marking the vehicle info as realtime"
+  },
   "liveVehicleSpeed": "{speed} km/h",
-  "@liveVehicleSpeed": {"description": "Speed row in the vehicle info panel", "placeholders": {"speed": {"type": "int", "example": "23"}}},
+  "@liveVehicleSpeed": {
+    "description": "Speed row in the vehicle info panel",
+    "placeholders": {
+      "speed": {
+        "type": "int",
+        "example": "23"
+      }
+    }
+  },
   "liveVehicleUpdatedSeconds": "Updated {seconds} s ago",
-  "@liveVehicleUpdatedSeconds": {"description": "Freshness row when the last report is under two minutes old", "placeholders": {"seconds": {"type": "int", "example": "12"}}},
+  "@liveVehicleUpdatedSeconds": {
+    "description": "Freshness row when the last report is under two minutes old",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
   "liveVehicleUpdatedMinutes": "Updated {minutes} min ago",
-  "@liveVehicleUpdatedMinutes": {"description": "Freshness row when the last report is minutes old", "placeholders": {"minutes": {"type": "int", "example": "3"}}},
+  "@liveVehicleUpdatedMinutes": {
+    "description": "Freshness row when the last report is minutes old",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
   "placeOrigin": "Origin",
   "@placeOrigin": {
     "description": "Fallback name for an origin set without a label (e.g. deep links)"
@@ -778,5 +814,241 @@
   "showServiceAreaUnnamed": "See the service area",
   "@showServiceAreaUnnamed": {
     "description": "Action that moves the map to the service area when the app has no area name"
-  }
+  },
+  "trufiBolArrivals": "Upcoming arrivals",
+  "@trufiBolArrivals": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolNotices": "Transport notices",
+  "@trufiBolNotices": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolClose": "Close",
+  "@trufiBolClose": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolRefresh": "Refresh",
+  "@trufiBolRefresh": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolLoading": "Updating arrivals",
+  "@trufiBolLoading": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolUpdated": "Last checked: {date}",
+  "@trufiBolUpdated": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "trufiBolStale": "Last available estimate",
+  "@trufiBolStale": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolUnauthorized": "We could not access arrivals.",
+  "@trufiBolUnauthorized": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolRateLimited": "Update pending.",
+  "@trufiBolRateLimited": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolNotFound": "No new information.",
+  "@trufiBolNotFound": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolError": "We could not update arrivals.",
+  "@trufiBolError": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolRetryAfter": "Next attempt no earlier than {date} (Bolivia).",
+  "@trufiBolRetryAfter": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "trufiBolEmpty": "No nearby vehicles.",
+  "@trufiBolEmpty": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolOutbound": "Outbound",
+  "@trufiBolOutbound": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolReturn": "Return",
+  "@trufiBolReturn": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolVariant": "OSM variant {osm}",
+  "@trufiBolVariant": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "osm": {
+        "type": "String"
+      }
+    }
+  },
+  "trufiBolWalk": "≈ {meters} m · {minutes} min walk",
+  "@trufiBolWalk": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "meters": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "trufiBolNoStop": "No confirmed boarding point.",
+  "@trufiBolNoStop": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolArriving": "Arriving (estimated)",
+  "@trufiBolArriving": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolEta": "Estimated arrival in {minutes} min",
+  "@trufiBolEta": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "trufiBolReachable": "The query estimates you might reach the point on foot; this is not guaranteed.",
+  "@trufiBolReachable": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolUnreachable": "The query estimates you would not reach the point before this vehicle.",
+  "@trufiBolUnreachable": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolReachUnknown": "No estimate of whether you can catch this vehicle.",
+  "@trufiBolReachUnknown": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolSimulated": "Simulated test vehicle (SIM).",
+  "@trufiBolSimulated": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolUseReference": "Wait using this location as a reference",
+  "@trufiBolUseReference": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolSelect": "Wait for this vehicle",
+  "@trufiBolSelect": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolReference": "Your reference · boarding unconfirmed",
+  "@trufiBolReference": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolBoarding": "Wait here",
+  "@trufiBolBoarding": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolExactReference": "Updates at the chosen fixed point, without radius (street tolerance ±15 m). A different point requires a new selection.",
+  "@trufiBolExactReference": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolMissing": "No new information.",
+  "@trufiBolMissing": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolEstimate": "ETA is an estimate. Vehicle GPS positions are unavailable; the walking catchability estimate is not updated here either.",
+  "@trufiBolEstimate": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolChange": "Change vehicle or point",
+  "@trufiBolChange": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolNoNotices": "No notices reported for these filters.",
+  "@trufiBolNoNotices": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolExpired": "Validity ended",
+  "@trufiBolExpired": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolUpcoming": "Upcoming",
+  "@trufiBolUpcoming": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolActive": "Active",
+  "@trufiBolActive": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolValidFrom": "From {date} (Bolivia)",
+  "@trufiBolValidFrom": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "trufiBolValidTo": "Until {date} (Bolivia)",
+  "@trufiBolValidTo": {
+    "description": "TrufiBol arrivals and transport notices.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "trufiBolOpenEnded": "No known end date",
+  "@trufiBolOpenEnded": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolLocating": "Getting passenger location…",
+  "@trufiBolLocating": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolPermissionDenied": "Location permission denied.",
+  "@trufiBolPermissionDenied": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolPermissionPermanent": "Location permission blocked. You can enable it in app settings.",
+  "@trufiBolPermissionPermanent": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolLocationDisabled": "Device location is disabled.",
+  "@trufiBolLocationDisabled": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolLocationError": "Unable to obtain a valid location. No arrivals were queried.",
+  "@trufiBolLocationError": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolLocationAction": "Enable location or retry",
+  "@trufiBolLocationAction": {
+    "description": "TrufiBol arrivals and transport notices."
+  },
+  "trufiBolSearchHere": "Search from my current location",
+  "trufiBolWaiting": "Waiting for your trufi",
+  "trufiBolStopWaiting": "Stop waiting",
+  "trufiBolYouAreHere": "You are here",
+  "trufiBolRecenter": "Recenter waiting point",
+  "trufiBolNoticesError": "We could not update notices.",
+  "trufiBolNoticesLoading": "Updating notices",
+  "trufiBolNoticesStale": "Last available information",
+  "trufiBolAlternative": "Route option {number}",
+  "@trufiBolAlternative": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "trufiBolVehicleWait": "Vehicle wait",
+  "trufiBolViewArrivals": "View upcoming arrivals"
 }

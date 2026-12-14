@@ -16,6 +16,7 @@ import 'segmented_route_chip.dart';
 class ItineraryCard extends StatelessWidget {
   final routing.Itinerary itinerary;
   final bool isSelected;
+  final Widget? arrivals;
   final VoidCallback onTap;
   final VoidCallback? onDetailsTap;
   final VoidCallback? onStartNavigation;
@@ -36,6 +37,7 @@ class ItineraryCard extends StatelessWidget {
     this.onDetailsTap,
     this.onStartNavigation,
     this.slotRoutes,
+    this.arrivals,
   });
 
   @override
@@ -79,6 +81,7 @@ class ItineraryCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 // Bottom row: Distance, transfers, and details button
                 _buildFooterRow(theme, l10n),
+                if (isSelected && arrivals != null) arrivals!,
               ],
             ),
           ),

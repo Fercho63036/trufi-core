@@ -554,4 +554,198 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
 
   @override
   String get showServiceAreaUnnamed => 'Ver el área de servicio';
+
+  @override
+  String get trufiBolArrivals => 'Próximas llegadas';
+
+  @override
+  String get trufiBolNotices => 'Avisos de transporte';
+
+  @override
+  String get trufiBolClose => 'Cerrar';
+
+  @override
+  String get trufiBolRefresh => 'Actualizar';
+
+  @override
+  String get trufiBolLoading => 'Actualizando llegadas';
+
+  @override
+  String trufiBolUpdated(String date) {
+    return 'Última consulta: $date';
+  }
+
+  @override
+  String get trufiBolStale => 'Última estimación disponible';
+
+  @override
+  String get trufiBolUnauthorized => 'No pudimos acceder a las llegadas.';
+
+  @override
+  String get trufiBolRateLimited => 'Actualización pendiente.';
+
+  @override
+  String get trufiBolNotFound => 'Sin información nueva.';
+
+  @override
+  String get trufiBolError => 'No pudimos actualizar las llegadas.';
+
+  @override
+  String trufiBolRetryAfter(String date) {
+    return 'Próximo intento no antes de $date (Bolivia).';
+  }
+
+  @override
+  String get trufiBolEmpty => 'No hay vehículos cercanos.';
+
+  @override
+  String get trufiBolOutbound => 'Ida';
+
+  @override
+  String get trufiBolReturn => 'Vuelta';
+
+  @override
+  String trufiBolVariant(String osm) {
+    return 'Variante OSM $osm';
+  }
+
+  @override
+  String trufiBolWalk(int meters, int minutes) {
+    return '≈ $meters m · $minutes min a pie';
+  }
+
+  @override
+  String get trufiBolNoStop => 'Sin punto de abordaje confirmado.';
+
+  @override
+  String get trufiBolArriving => 'Llegando (estimado)';
+
+  @override
+  String trufiBolEta(int minutes) {
+    return 'Llegada estimada en $minutes min';
+  }
+
+  @override
+  String get trufiBolReachable =>
+      'La consulta estima que podrías alcanzar el punto caminando; no está garantizado.';
+
+  @override
+  String get trufiBolUnreachable =>
+      'La consulta estima que no alcanzarías el punto antes de este vehículo.';
+
+  @override
+  String get trufiBolReachUnknown =>
+      'No hay estimación de si puedes alcanzar este vehículo.';
+
+  @override
+  String get trufiBolSimulated => 'Vehículo simulado de prueba (SIM).';
+
+  @override
+  String get trufiBolUseReference =>
+      'Esperar usando esta ubicación como referencia';
+
+  @override
+  String get trufiBolSelect => 'Esperar este vehículo';
+
+  @override
+  String get trufiBolReference => 'Tu referencia · abordaje sin confirmar';
+
+  @override
+  String get trufiBolBoarding => 'Espera aquí';
+
+  @override
+  String get trufiBolExactReference =>
+      'Actualización en el punto fijo elegido, sin radio (tolerancia de calle ±15 m). Cambiar de punto requiere una nueva selección.';
+
+  @override
+  String get trufiBolMissing => 'Sin información nueva.';
+
+  @override
+  String get trufiBolEstimate =>
+      'La ETA es una estimación. No hay posiciones GPS disponibles del vehículo; tampoco se actualiza aquí la posibilidad de alcanzarlo caminando.';
+
+  @override
+  String get trufiBolChange => 'Cambiar vehículo o punto';
+
+  @override
+  String get trufiBolNoNotices =>
+      'No hay avisos informados para estos filtros.';
+
+  @override
+  String get trufiBolExpired => 'Vigencia finalizada';
+
+  @override
+  String get trufiBolUpcoming => 'Próximo';
+
+  @override
+  String get trufiBolActive => 'Activo';
+
+  @override
+  String trufiBolValidFrom(String date) {
+    return 'Desde $date (Bolivia)';
+  }
+
+  @override
+  String trufiBolValidTo(String date) {
+    return 'Hasta $date (Bolivia)';
+  }
+
+  @override
+  String get trufiBolOpenEnded => 'Sin fecha de fin conocida';
+
+  @override
+  String get trufiBolLocating => 'Obteniendo ubicación del pasajero…';
+
+  @override
+  String get trufiBolPermissionDenied => 'Permiso de ubicación denegado.';
+
+  @override
+  String get trufiBolPermissionPermanent =>
+      'Permiso de ubicación bloqueado. Puedes habilitarlo en ajustes de la aplicación.';
+
+  @override
+  String get trufiBolLocationDisabled =>
+      'La ubicación del dispositivo está deshabilitada.';
+
+  @override
+  String get trufiBolLocationError =>
+      'No se pudo obtener una ubicación válida. No se consultaron llegadas.';
+
+  @override
+  String get trufiBolLocationAction => 'Habilitar ubicación o reintentar';
+
+  @override
+  String get trufiBolSearchHere => 'Consultar desde mi ubicación actual';
+
+  @override
+  String get trufiBolWaiting => 'Esperando tu trufi';
+
+  @override
+  String get trufiBolStopWaiting => 'Dejar de esperar';
+
+  @override
+  String get trufiBolYouAreHere => 'Estás aquí';
+
+  @override
+  String get trufiBolRecenter => 'Volver al punto de espera';
+
+  @override
+  String get trufiBolNoticesError => 'No pudimos actualizar los avisos.';
+
+  @override
+  String get trufiBolNoticesLoading => 'Actualizando avisos';
+
+  @override
+  String get trufiBolNoticesStale => 'Última información disponible';
+
+  @override
+  String trufiBolAlternative(int number) {
+    return 'Recorrido $number';
+  }
+
+  @override
+  String get trufiBolVehicleWait => 'Espera del vehículo';
+
+  @override
+  String get trufiBolViewArrivals => 'Ver próximas llegadas';
 }

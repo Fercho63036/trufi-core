@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "time": "2026-12-14T10:55:08-04:00",
+  "origin": {
+    "lat": -17.39207,
+    "lon": -66.15559,
+    "radius_m": 0
+  },
+  "lines": [
+    {
+      "osm": 10692381,
+      "line_id": 42,
+      "line": "15",
+      "line_type": "MiniBus",
+      "dest": "Alto Valle Hermoso",
+      "direction": "return",
+      "eta_min": 0,
+      "time": "10:55",
+      "next": [
+        {
+          "eta_min": 0,
+          "plate": "9120SIM",
+          "time": "10:55"
+        },
+        {
+          "eta_min": 6,
+          "plate": "9316SIM",
+          "time": "11:01"
+        },
+        {
+          "eta_min": 12,
+          "plate": "9113SIM",
+          "time": "11:07"
+        }
+      ]
+    },
+    {
+      "osm": 9124195,
+      "line_id": 27,
+      "line": "1",
+      "line_type": "MiniBus",
+      "dest": "Avenida Humberto Asin Rivero",
+      "direction": "return",
+      "eta_min": 2,
+      "time": "10:57",
+      "next": [
+        {
+          "eta_min": 2,
+          "plate": "9246SIM",
+          "time": "10:57"
+        },
+        {
+          "eta_min": 6,
+          "plate": "9043SIM",
+          "time": "11:01"
+        },
+        {
+          "eta_min": 10,
+          "plate": "9015SIM",
+          "time": "11:05"
+        }
+      ]
+    },
+    {
+      "osm": 9118541,
+      "line_id": 43,
+      "line": "16",
+      "line_type": "MiniBus",
+      "dest": "Avenida Silala",
+      "direction": "return",
+      "eta_min": 2,
+      "time": "10:57",
+      "next": [
+        {
+          "eta_min": 2,
+          "plate": "9180SIM",
+          "time": "10:57"
+        },
+        {
+          "eta_min": 7,
+          "plate": "9275SIM",
+          "time": "11:02"
+        },
+        {
+          "eta_min": 12,
+          "plate": "9071SIM",
+          "time": "11:07"
+        }
+      ]
+    }
+  ]
+}

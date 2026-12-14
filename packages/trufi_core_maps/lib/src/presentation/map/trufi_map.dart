@@ -441,6 +441,7 @@ class _TrufiMapState extends State<TrufiMap> implements TrufiMapDelegate {
         "${sourceId}_dotted",
         LineLayerProperties(
           lineColor: ["get", "color"],
+          lineOpacity: ["get", "opacity"],
           lineWidth: ["get", "width"],
           lineSortKey: ["get", "layerLevel"],
           lineDasharray: [2, 1],
@@ -460,6 +461,7 @@ class _TrufiMapState extends State<TrufiMap> implements TrufiMapDelegate {
         "${sourceId}_solid",
         LineLayerProperties(
           lineColor: ["get", "color"],
+          lineOpacity: ["get", "opacity"],
           lineWidth: ["get", "width"],
           lineSortKey: ["get", "layerLevel"],
           lineJoin: "round",
@@ -640,6 +642,7 @@ class _TrufiMapState extends State<TrufiMap> implements TrufiMapDelegate {
         },
         "properties": {
           "color": decodeFillColor(line.color),
+          "opacity": line.color.a,
           "width": line.lineWidth,
           "layerLevel": line.layerLevel,
           "dotted": line.activeDots,

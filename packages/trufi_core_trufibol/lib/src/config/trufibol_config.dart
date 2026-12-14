@@ -1,0 +1,57 @@
+import 'dart:async';
+
+typedef TrufiBolAuthorizationProvider = FutureOr<String> Function();
+typedef TrufiBolClock = DateTime Function();
+
+class TrufiBolCachePolicy {
+  TrufiBolCachePolicy({
+    this.departures = const Duration(seconds: 15),
+    this.routes = const Duration(seconds: 600),
+    this.notices = const Duration(seconds: 60),
+    this.maxEntries = 128,
+  }) {
+    if (departures < const Duration(seconds: 15) ||
+        routes < const Duration(seconds: 600) ||
+        notices < const Duration(seconds: 60) ||
+        maxEntries < 1) {
+      throw ArgumentError('Cache policy is below the service minimum');
+    }
+  }
+
+  final Duration departures;
+  final Duration routes;
+  final Duration notices;
+  final int maxEntries;
+}
+
+class TrufiBolConfig {
+  TrufiBolConfig({
+    required this.authorizationProvider,
+    Uri? baseUri,
+    this.timeout = const Duration(seconds: 15),
+    TrufiBolClock? clock,
+    TrufiBolCachePolicy? cachePolicy,
+    this.pollingInterval = const Duration(seconds: 20),
+  }) : baseUri = baseUri ?? Uri.https('api.trufibol.com'),
+       clock = clock ?? DateTime.now,
+       cachePolicy = cachePolicy ?? TrufiBolCachePolicy() {
+    if (!this.baseUri.hasAuthority ||
+        !['http', 'https'].contains(this.baseUri.scheme) ||
+        this.baseUri.userInfo.isNotEmpty ||
+        this.baseUri.hasQuery ||
+        this.baseUri.hasFragment ||
+        timeout <= Duration.zero ||
+        pollingInterval < const Duration(seconds: 15)) {
+      throw ArgumentError('Invalid TrufiBol configuration');
+    }
+  }
+
+  final Uri baseUri;
+  final TrufiBolAuthorizationProvider authorizationProvider;
+  final Duration timeout;
+  final TrufiBolClock clock;
+  final TrufiBolCachePolicy cachePolicy;
+
+  /// Advice for future controllers. No timer or polling is started here.
+  final Duration pollingInterval;
+}

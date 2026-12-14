@@ -90,6 +90,7 @@ class ScriptedPlanService implements RequestPlanService {
 /// Every call the screen makes on the map's controller.
 class MapMoves {
   final List<TrufiCameraPosition> moves = [];
+  List<TrufiLayer> layers = const [];
   final List<LatLngBounds> fits = [];
 
   /// The map's own camera report, as when the user pans it.
@@ -119,6 +120,7 @@ class _RecordingEngine extends ITrufiMapEngine {
     List<WidgetMarker> widgetMarkers = const [],
   }) {
     moves.onCameraChanged = onCameraChanged;
+    moves.layers = layers;
     return _RecordingMap(controller: controller, moves: moves);
   }
 }
@@ -253,11 +255,18 @@ Future<MapMoves> pumpHome(
   WidgetTester tester,
   RoutePlannerCubit cubit, {
   HomeScreenConfig config = const HomeScreenConfig(),
+  HomeScreenTrufiBolConfig? trufiBol,
+  void Function(routing.Itinerary)? onStartNavigation,
+  Locale? locale,
+  bool dark = false,
+  double textScale = 1,
   LatLng defaultCenter = const LatLng(-12.0464, -77.0428),
   double defaultZoom = 14,
+  Size physicalSize = const Size(1080, 2424),
+  double devicePixelRatio = 2.625,
 }) async {
-  tester.view.physicalSize = const Size(1080, 2424);
-  tester.view.devicePixelRatio = 2.625;
+  tester.view.physicalSize = physicalSize;
+  tester.view.devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final moves = MapMoves();
@@ -273,6 +282,14 @@ Future<MapMoves> pumpHome(
         BlocProvider<RoutePlannerCubit>.value(value: cubit),
       ],
       child: MaterialApp(
+        locale: locale,
+        theme: dark ? ThemeData.dark() : ThemeData.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         localizationsDelegates: [
           ...HomeScreenLocalizations.localizationsDelegates,
           MapsLocalizations.delegate,
@@ -280,7 +297,15 @@ Future<MapMoves> pumpHome(
           routing.RoutingLocalizations.delegate,
         ],
         supportedLocales: HomeScreenLocalizations.supportedLocales,
-        home: HomeScreen(onMenuPressed: () {}, config: config),
+        home: HomeScreen(
+          onMenuPressed: () {},
+          config: config,
+          trufiBol: trufiBol,
+          onStartNavigation: onStartNavigation == null
+              ? null
+              : (context, itinerary, locationService) =>
+                    onStartNavigation(itinerary),
+        ),
       ),
     ),
   );

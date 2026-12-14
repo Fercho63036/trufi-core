@@ -387,3 +387,231 @@ ridden part of the line on the map).
 - `trufi_core_maps` - Map functionality
 - `trufi_core_routing` - Routing service
 - `share_plus` - Native share functionality
+
+## Optional TrufiBol arrivals and notices
+
+The feature is disabled by default. `HomeScreenTrufiScreen` and `HomeScreen`
+accept an optional `HomeScreenTrufiBolConfig? trufiBol`. Without it, no TrufiBol
+controls or requests are added. This presentation lives in this package; the
+Dart-only data services remain in `trufi_core_trufibol`.
+
+```dart
+import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
+import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
+
+HomeScreenTrufiScreen buildHome(
+  TrufiBolRepository sharedRepository,
+  TrufiBolConfig apiConfig,
+  TrufiBolItineraryResolver validatedResolver,
+) => HomeScreenTrufiScreen(
+  config: const HomeScreenConfig(),
+  trufiBol: HomeScreenTrufiBolConfig(
+    repository: sharedRepository,
+    itineraryResolver: validatedResolver,
+    pollingInterval: apiConfig.pollingInterval,
+    clock: apiConfig.clock,
+    // Optional, independent area chosen by the host:
+    notices: TrufiBolNoticesConfig(municipio: 1),
+  ),
+);
+```
+
+`HomeScreenTrufiBolConfig` takes `repository` (required), `departuresEnabled`
+(default true), `radius` (300 m, valid range 50–1000), `pollingInterval`
+(20 seconds, minimum 15), `clock` (DateTime.now), optional `notices` and
+`geometryResolver` and `itineraryResolver`. The radius is retained for reusable
+legacy components; itinerary queries omit it. A validated itinerary resolver is
+required for arrivals; geometry alone is insufficient unless its implementation
+also implements `TrufiBolItineraryResolver`.
+Omit `notices` to disable its entry and requests. Set `departuresEnabled: false`
+with a notices configuration for notices alone, without requesting passenger
+location. The constructor `TrufiBolNoticesConfig({municipio, department, lat,
+lon, radiusKm})` requires an explicit area and validates the same filter ranges
+as the data layer. Coordinate filters use a fixed host-configured point; no
+municipality or coordinates are silently assumed. Configuration is captured
+when a panel session opens.
+
+The host creates and shares one repository/client/coordinator scope, supplies
+authorization without embedding real keys here, and uses the same clock for
+presentation and data. HomeScreen never disposes injected data services. On host
+shutdown, dispose the repository, then its client; an injected HTTP client is
+also its owner's responsibility. No HTTP client is created by presentation.
+
+Arrivals belong to the selected itinerary's first transit leg. The selected card
+and inline detail share one query and show the next plate, estimated vehicle
+wait and a “View upcoming arrivals” action. Travel duration, scheduled times,
+card selection, detail navigation and Go retain their existing behavior. Walking
+itineraries, ambiguous identities and old remote responses render normally
+without arrivals. No independent arrivals button remains on HomeScreen.
+
+The persistent `TrufiBottomSheet` uses HomeScreen's existing map and
+LocationService. Its arrivals list is restricted to the selected leg; choosing
+a plate observes the same itinerary query in the existing waiting view.
+HomeScreen remains its sole polling owner; waiting only observes the selected
+plate and delegates manual refresh. The confirmed planned
+boarding point is fixed, even when `/departure` omits `stop`. No passenger GPS
+permission is needed to query it, and no API walk distance is represented as a
+distance from the passenger. The passenger marker uses the existing location
+service when available. Closing or stopping waiting restores the same selected
+card/detail, origin, destination, results, scroll state and planner layers.
+Notices retain a separate map button and a notices-only panel; that panel has no
+entry into the retired nearby search.
+
+ETA zero is estimated, and no ETA countdown or vehicle marker is synthesized.
+An absent plate keeps its own last estimate and last-seen date, with an explicit
+unavailable-information message. No catchability is inferred from the trip
+origin or passenger GPS. `SIM` plates are visibly identified as test vehicles. The catalog is not needed for arrivals.
+There are no GPS-reading endpoints available for vehicles, as confirmed by the
+provider; the passenger blue dot and boarding/reference marker are distinct.
+
+One-shot polling schedules the next arrivals read 20 seconds after completion;
+notices use three minutes. Pausing preserves that deadline: resume waits the
+remaining time or makes one read if overdue. An already pending response for
+the same query may complete during a lifecycle pause, without starting hidden
+polling; query changes and disposal still invalidate it. Manual refresh, resume and rapid changes still pass
+through the original repository/coordinator. Typed `retryAt` delays UI scheduling;
+there is no duplicate transport backoff. Every snapshot's `refreshError` is
+shown even before expiry, and failures do not renew data timestamps. Staleness
+and notice-validity labels update locally without requesting the API or
+changing ETA. The 15-second expiry is unchanged: the last estimate remains
+labelled during the gap before polling, and the loading indicator is only
+shown before any estimate exists. Arrival HH:MM and formatted dates use Bolivia UTC−4.
+
+Polling pauses outside resumed app lifecycle, when another route covers the
+panel, and when the selected context is no longer visible. Changing itinerary,
+alternative, origin, destination, plan or routing engine invalidates the old query and drops late responses by generation, without
+cancelling a shared consumer's transport. Changed trip endpoints cannot query
+the previous plan while a replacement search is pending. HomeScreen owns the
+persistent panel's lifetime. Closing it disposes waiting; the selected itinerary
+query continues on its existing schedule (or resumes after notices).
+Removing HomeScreen disposes both presentation sessions. Dedicated `trufibol-route-approach`,
+`trufibol-boarding` and `trufibol-notices` layers are removed without clearing
+planner, passenger or other map layers. The plan's presentation is restored when
+the panel closes; its itinerary state remains intact.
+
+HTTP 401 suspends private reads through the shared repository/coordinator. Revalidate access
+in the host, call `repository.resetAuthorization()` only after that validation
+(or provide renewed credentials), and reopen the panel. UI never resets
+credentials automatically. HTTP 429 and transport backoff retain their existing
+shared protections across sessions. Notices without points stay in the list,
+authority text is preserved, and validity is displayed without inferring lines
+or modifying trips.
+
+All new copy uses `HomeScreenLocalizations` (EN/ES/DE), already included by
+`HomeScreenTrufiScreen`; direct widget hosts must install those delegates.
+Public exports include `NearbyDeparturesCubit`, `VehicleTrackingCubit`,
+`TrufiBolNoticesCubit`, `TrufiBolLoadState<T>`, `TrufiBolVehicleSelection`,
+`NearbyDeparturesPanel`, `VehicleArrivalCard`, `VehicleTrackingPanel`, and
+`TrufiBolNoticesPanel`. Cubits accept the presentation configuration; tracking
+also requires its immutable selection, and exposes the last matching arrival
+and observation dates. Their `setActive`, `refresh`, and `close` methods do not
+own data-layer disposal. The HomeScreen integration supplies lifecycle and map
+wiring; independently composed panels must supply that wiring themselves.
+
+Production uses `trufi_core_trufibol: ^1.0.0` and
+`trufi_core_planner: ^1.0.0` (already in this workspace). New test dependencies are
+`fake_async: ^1.3.3` and `http: ^1.6.0`, both already resolved in the workspace.
+Local host development needs compatible overrides for this package at
+`../trufi-core/packages/screens/trufi_core_home_screen` and the data package at
+`../trufi-core/packages/trufi_core_trufibol`, plus any other core packages that
+host already overrides. No app override or production enablement is created here.
+
+With the compatible Flutter SDK, run `flutter pub get --no-example` from the
+workspace root, then `flutter analyze --no-pub` and `flutter test --no-pub` from
+this package. Its standalone example has a separate dependency graph; resolving
+that example also requires a local override for the unpublished data package.
+Tests use fake repositories, a simulated map/location service, controlled time,
+and mocked HTTP through the real data repository. They do not validate devices,
+live credentials, APKs, production privacy or web CORS.
+
+
+### Itinerary identity and planner compatibility (phase 4B)
+
+`RoutePattern.candidateTripIds` preserves every trip collapsed into the same
+stop-sequence pattern. `RoutingSegment` JSON carries `candidateTripIds` and
+`shapeId`; the provider copies these into `Leg`, with `tripId` populated only
+for a single candidate. Leg JSON, copying and equality retain the evidence.
+Planner index snapshots use format version 3, invalidating version 2 caches.
+
+`TrufiBolItineraryResolver.resolveLeg(Leg)` returns a validated OSM relation
+and optional static geometry. `GtfsTrufiBolGeometryResolver` implements both
+identity and geometry interfaces. It validates every candidate against loaded
+GTFS route/shape/direction evidence and the explicit OSM mapping; missing trips,
+conflicting shapes, duplicate mappings and multiple OSM identities fail closed.
+A numeric ID, route name, line number or pattern ID is never enough.
+
+Before querying without radius, the planned boarding point must lie within
+15 m of the validated geometry (or the leg geometry for a custom validated
+resolver). Returned origin must match within 1 m. A displaced returned stop or
+multiple matching direction entries is rejected without altering the plan.
+These checks are internal and never displayed to passengers.
+
+The current remote planner omits trip candidates and shape identity from
+serialized segments. Such responses remain supported and produce no TrufiBol
+query. A future server must publish the same additive `candidateTripIds` and
+`shapeId` segment fields, with every trip represented by that pattern, and use
+a feed whose identity mapping the host has validated. Updating core locally
+does not update an already deployed remote server. OTP results remain without
+arrivals unless an explicit resolver can validate their identity.
+
+### Optional validated GTFS geometry (phase 4A)
+
+Existing callers remain source-compatible. HomeScreen now requires validated
+itinerary identity to enable arrivals; absent configuration leaves planning and
+notices available. A custom itinerary resolver may omit static geometry when
+the planned leg already provides geometry for the boarding consistency check.
+`TrufiBolGeometryResolver.resolve(osm)` returns a static `TrufiBolRouteGeometry?`.
+It does not return or infer vehicle positions. The map remains interactive;
+selecting/recentering focuses the waiting point, while polling never moves it.
+
+For the inspected trufi-app Cochabamba feed, opt in once at application scope:
+
+```dart
+final geometry = GtfsTrufiBolGeometryResolver.cochabamba(
+  loadData: () async {
+    await localPlanner.dataSource.preload();
+    final data = localPlanner.dataSource.data;
+    if (data == null) throw StateError('Local GTFS unavailable');
+    return data;
+  },
+);
+// Pass geometryResolver: geometry to HomeScreenTrufiBolConfig.
+```
+
+`localPlanner` must be the same local `TrufiPlannerProvider` instance that the
+app already owns. No second asset load, parser, planner or location service is
+created. Keep the resolver alive across panel sessions. Recreate it when the
+feed changes; failed/absent results are cached for that resolver's lifetime.
+
+The opt-in adapter validates all 685 trip/route/shape identities against the
+inspected feed, then exposes only the 588 OSM identities intersecting the
+supplied catalogue evidence. The manifest records the source ZIP SHA-256.
+Identity-table validation is not a checksum of shape coordinates: refreshed
+coordinates for the same validated identities are allowed. Unknown identities,
+missing shapes, conflicting candidate shapes and failed loading draw no route.
+A changed identity table requires revalidation and a new manifest; equal
+feed_id/feed_version is insufficient. Do not substitute the example ZIP.
+
+Other feeds may use `GtfsTrufiBolGeometryResolver(loadData: ...,
+validatedTripsByOsm: ...)` with an explicit, independently validated mapping.
+Never generate that mapping from a line name or an unverified numeric trip ID.
+Several trips may share an OSM identity only when their selected shape agrees.
+The adapter follows `GtfsTrip.shapeId`, including when it differs from trip ID.
+
+### Static approach context (phase 5A.1)
+
+Waiting on an itinerary can show only the validated GTFS prefix before boarding,
+using the selected leg's color, width 3 and opacity 0.35 at layer level 999,
+below the original itinerary. The original leg and its markers remain intact;
+no full-route overlay or geometry after alighting is drawn. The prefix is static
+and does not represent a vehicle position or movement.
+
+The entire planned leg must match exactly one ordered GTFS slice. Missing,
+ambiguous, reversed or oversized geometry omits this optional context. Parts
+near the original leg are removed without bridging gaps. Autonomous waiting
+without a planned leg draws no route. Selection changes and closing the panel
+clear the approach; ETA expiry does not change its geometry.
+
+Itinerary sessions do not fetch the catalogue or perform nearby GPS queries.
+The host must wire the validated resolver in trufi-app to enable itinerary
+arrivals and route drawing; that repository remains read-only in phase 4B.

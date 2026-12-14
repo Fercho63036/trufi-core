@@ -45,6 +45,7 @@ class ItineraryDetailContent extends StatelessWidget {
   /// button (the home screen puts its save-route bookmark here, #1005). The
   /// detail does not know what it does; null renders nothing.
   final Widget? headerAction;
+  final Widget? arrivals;
 
   /// Whether each transit leg lists its intermediate stops: the "`N` stops"
   /// toggle and the expandable list behind it. `false` drops only those rows
@@ -62,6 +63,7 @@ class ItineraryDetailContent extends StatelessWidget {
     this.alternatives,
     this.onSelectAlternative,
     this.headerAction,
+    this.arrivals,
     this.showStops = true,
   });
 
@@ -77,6 +79,11 @@ class ItineraryDetailContent extends StatelessWidget {
       children: [
         // Header
         _buildHeader(context, theme, colorScheme, l10n),
+        if (arrivals != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: arrivals!,
+          ),
         // Interchangeable options of the itinerary's group (#737)
         ..._buildAlternativeSwitcher(context, theme, colorScheme),
         const SizedBox(height: 8),

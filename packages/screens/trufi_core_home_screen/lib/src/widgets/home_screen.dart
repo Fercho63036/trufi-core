@@ -12,7 +12,8 @@ import 'package:trufi_core_base_widgets/trufi_core_base_widgets.dart';
 import 'package:trufi_core_interfaces/trufi_core_interfaces.dart'
     hide ITrufiMapEngine;
 import 'package:trufi_core_maps/trufi_core_maps.dart';
-import 'package:trufi_core_poi_layers/trufi_core_poi_layers.dart';
+import 'package:trufi_core_poi_layers/trufi_core_poi_layers.dart'
+    hide LatLngBounds;
 import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import 'package:trufi_core_saved_places/trufi_core_saved_places.dart';
 import 'package:trufi_core_search_locations/trufi_core_search_locations.dart';
@@ -20,6 +21,10 @@ import 'package:trufi_core_utils/trufi_core_utils.dart';
 
 import '../../l10n/home_screen_localizations.dart';
 import '../config/home_screen_config.dart';
+import '../trufibol/home_screen_trufibol_config.dart';
+import '../trufibol/trufibol_panel.dart';
+import '../trufibol/itinerary_departures_cubit.dart';
+import '../trufibol/itinerary_arrivals.dart';
 import 'live_vehicle_info_panel.dart';
 import 'poi_compact_card.dart';
 import 'live_vehicles_settings_section.dart';
@@ -40,6 +45,9 @@ class HomeScreen extends StatefulWidget {
 
   /// Configuration for the home screen.
   final HomeScreenConfig config;
+
+  /// Null preserves existing behavior. Services remain owned by the host.
+  final HomeScreenTrufiBolConfig? trufiBol;
 
   /// Callback when itinerary details are requested.
   final void Function(routing.Itinerary itinerary)? onItineraryDetails;
@@ -66,6 +74,7 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.onMenuPressed,
     required this.config,
+    this.trufiBol,
     this.onItineraryDetails,
     this.onStartNavigation,
     this.onRouteTap,
@@ -77,7 +86,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// Per-field monotonic tokens so only the LATEST map-picked point for
   /// EACH field applies its reverse-geocode result — two quick long-presses
   /// on the same field no longer race (last-to-resolve used to win), while
@@ -102,6 +111,113 @@ class _HomeScreenState extends State<HomeScreen>
   List<TrufiMarker> _locationMarkers = const [];
   List<TrufiMarker> _myLocationMarkers = const [];
   bool _outOfFocus = false;
+  List<TrufiLayer> _trufiBolLayers = const [];
+  bool _trufiBolOpen = false;
+  bool _trufiBolNotices = false;
+  HomeScreenTrufiBolConfig? _trufiBolSessionConfig;
+  double _trufiBolHeight = 0;
+  int _trufiBolSession = 0;
+  ItineraryDeparturesCubit? _itineraryDepartures;
+  Object? _trufiBolQueryKey;
+  routing.Plan? _trufiBolIdentityPlan;
+  Object? _trufiBolPlanPlaces;
+  Object? _trufiBolPlanEngine;
+  bool _trufiBolHostVisible = true;
+  bool _trufiBolForeground = true;
+
+  void _applyItineraryActivity() {
+    _itineraryDepartures?.setAvailable(
+      _trufiBolHostVisible &&
+          _trufiBolForeground &&
+          !(_trufiBolOpen && _trufiBolNotices),
+    );
+  }
+
+  void _syncItineraryDepartures(RoutePlannerState state) {
+    final from = state.fromPlace;
+    final to = state.toPlace;
+    final places = (
+      from?.latitude,
+      from?.longitude,
+      to?.latitude,
+      to?.longitude,
+    );
+    final engine = _routingEngineManager?.currentEngine;
+    if (!identical(_trufiBolIdentityPlan, state.plan)) {
+      _trufiBolIdentityPlan = state.plan;
+      _trufiBolPlanPlaces = places;
+      _trufiBolPlanEngine = engine;
+    }
+    final matchesPlan =
+        places == _trufiBolPlanPlaces && identical(engine, _trufiBolPlanEngine);
+    final key = (
+      state.plan,
+      state.selectedItinerary,
+      from?.latitude,
+      from?.longitude,
+      to?.latitude,
+      to?.longitude,
+      state.isLoading,
+      _routingEngineManager?.currentEngine,
+    );
+    if (_trufiBolQueryKey == key) return;
+    _trufiBolQueryKey = key;
+    if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
+    unawaited(
+      _itineraryDepartures?.select(
+            state.isLoading ||
+                    !matchesPlan ||
+                    state.plan == null ||
+                    from == null ||
+                    to == null ||
+                    !(state.plan?.itineraries?.contains(
+                          state.selectedItinerary,
+                        ) ??
+                        false)
+                ? null
+                : state.selectedItinerary,
+          ) ??
+          Future<void>.value(),
+    );
+    _applyItineraryActivity();
+  }
+
+  Widget _buildItineraryArrivals(routing.Itinerary itinerary) {
+    final cubit = _itineraryDepartures;
+    if (cubit == null ||
+        !identical(
+          context.read<RoutePlannerCubit>().state.selectedItinerary,
+          itinerary,
+        )) {
+      return const SizedBox.shrink();
+    }
+    return ItineraryArrivals(
+      cubit: cubit,
+      onOpen: () {
+        if (cubit.ready) _openTrufiBol();
+      },
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _trufiBolForeground = state == AppLifecycleState.resumed;
+    _applyItineraryActivity();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.trufiBol, widget.trufiBol)) {
+      if (_trufiBolOpen) _closeTrufiBol();
+      unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
+      _itineraryDepartures = widget.trufiBol == null
+          ? null
+          : ItineraryDeparturesCubit(widget.trufiBol!);
+      _trufiBolQueryKey = null;
+      _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
+    }
+  }
 
   // GPS location service
   final LocationService _locationService = LocationService();
@@ -145,6 +261,13 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _trufiBolForeground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _itineraryDepartures = widget.trufiBol == null
+        ? null
+        : ItineraryDeparturesCubit(widget.trufiBol!);
     // Listen to location updates
     _locationService.addListener(_onLocationUpdate);
     // Listen to POI selection changes
@@ -161,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncVehicleEtas(context.read<RoutePlannerCubit>().state);
+      _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
     });
   }
 
@@ -229,6 +353,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _onRoutingEngineChanged() {
+    _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
     _rewireRealtimeVehicles(
       _routingEngineManager?.currentEngine.realtimeVehiclesProvider,
     );
@@ -274,6 +399,10 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _trufiBolHostVisible =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    _applyItineraryActivity();
     // Keep the plan cubit's language current so server-produced texts
     // (alerts, instruction street names) come back in the rider's
     // language (#945). Locale is an inherited dependency, so this fires
@@ -594,6 +723,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
     _sharedRouteNotifier?.removeListener(_onSharedRouteChanged);
     _locationService.removeListener(_onLocationUpdate);
     widget.config.poiLayersManager?.removeListener(_onPOISelectionChanged);
@@ -644,7 +775,10 @@ class _HomeScreenState extends State<HomeScreen>
       TrufiMarker(
         id: 'my-location-dot',
         position: position,
-        widget: const _MyLocationMarker(),
+        widget: Semantics(
+          label: HomeScreenLocalizations.of(context).trufiBolYouAreHere,
+          child: const _MyLocationMarker(),
+        ),
         size: const Size(24, 24),
         layerLevel: 1,
         allowOverlap: true,
@@ -1747,6 +1881,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
+    layers.addAll(_trufiBolLayers);
     return layers;
   }
 
@@ -1794,6 +1929,7 @@ class _HomeScreenState extends State<HomeScreen>
             // Update URL with current state (web only)
             _updateUrlWithState(state);
             _syncVehicleEtas(state);
+            _syncItineraryDepartures(state);
           },
           builder: (context, state) {
             final locationState = SearchLocationState(
@@ -1815,7 +1951,7 @@ class _HomeScreenState extends State<HomeScreen>
                 final sidePanelWidth = _getSidePanelWidth(constraints.maxWidth);
 
                 // Update viewport with actual map area size (excluding side panel on wide screens)
-                final mapWidth = isWideScreen
+                final mapWidth = isWideScreen && !_trufiBolOpen
                     ? constraints.maxWidth - sidePanelWidth
                     : constraints.maxWidth;
                 _fitCameraUtil?.updateViewport(
@@ -1891,16 +2027,17 @@ class _HomeScreenState extends State<HomeScreen>
                 // Update camera padding for side panel layout (panel on LEFT)
                 // Note: The map is already positioned to the right of the side panel,
                 // so we don't need to include sidePanelWidth in the padding.
-                if (isWideScreen) {
+                if (isWideScreen && !_trufiBolOpen) {
                   _fitCameraUtil?.updatePadding(const EdgeInsets.all(30));
                 }
 
                 return Stack(
+                  fit: StackFit.expand,
                   children: [
                     // Map - adjusts for side panel on LEFT on wide screens
                     Positioned(
                       top: 0,
-                      left: isWideScreen ? sidePanelWidth : 0,
+                      left: isWideScreen && !_trufiBolOpen ? sidePanelWidth : 0,
                       bottom: 0,
                       right: 0,
                       child: _buildMap(mapEngineManager.currentEngine),
@@ -1908,16 +2045,18 @@ class _HomeScreenState extends State<HomeScreen>
 
                     // Wide screens: always show left panel with SearchBar
                     if (isWideScreen)
-                      _buildSidePanel(
-                        state,
-                        theme,
-                        sidePanelWidth,
-                        locationState: locationState,
-                        l10n: l10n,
+                      _preservePlanner(
+                        _buildSidePanel(
+                          state,
+                          theme,
+                          sidePanelWidth,
+                          locationState: locationState,
+                          l10n: l10n,
+                        ),
                       ),
 
                     // Narrow screens: SearchBar floats on top of map
-                    if (!isWideScreen)
+                    if (!isWideScreen && !_trufiBolOpen)
                       Positioned(
                         top: 0,
                         left: 0,
@@ -1989,10 +2128,45 @@ class _HomeScreenState extends State<HomeScreen>
                                   state.plan != null &&
                                   !state.plan!.hasItineraries))
                           ? _buildErrorPanel(state, theme)
-                          : _buildBottomSheet(state, theme, constraints),
+                          : _preservePlanner(
+                              _buildBottomSheet(state, theme, constraints),
+                            ),
+
+                    if (_trufiBolOpen && _trufiBolSessionConfig != null)
+                      Positioned.fill(
+                        child: TrufiBolPanel(
+                          key: ValueKey(_trufiBolSession),
+                          config: _trufiBolSessionConfig!,
+                          initialNotices: _trufiBolNotices,
+                          noticesOnly: _trufiBolNotices,
+                          itineraryDepartures: _trufiBolNotices
+                              ? null
+                              : _itineraryDepartures,
+                          locationService: _locationService,
+                          onClose: _closeTrufiBol,
+                          onHeightChanged: (height) {
+                            _trufiBolHeight = height;
+                          },
+                          onLayersChanged: (layers) {
+                            if (mounted && _trufiBolOpen) {
+                              setState(() => _trufiBolLayers = layers);
+                            }
+                          },
+                          onPassengerLocation: (location) {
+                            if (mounted) {
+                              _updateMyLocationMarkers(
+                                LatLng(location.latitude, location.longitude),
+                                location.accuracy,
+                              );
+                            }
+                          },
+                          onFocus: _focusTrufiBol,
+                        ),
+                      ),
 
                     // POI detail panel (narrow screens only) - shows at bottom
                     if (!isWideScreen &&
+                        !_trufiBolOpen &&
                         widget.config.poiLayersManager?.selectedPOI != null)
                       _buildPOIDetailPanel(
                         widget.config.poiLayersManager!.selectedPOI!,
@@ -2005,6 +2179,81 @@ class _HomeScreenState extends State<HomeScreen>
           },
         ),
       ),
+    );
+  }
+
+  /// Keep list/detail state and scroll positions while the waiting sheet is open.
+  Widget _preservePlanner(Widget child) {
+    Widget hide(Widget content) => Visibility(
+      key: const ValueKey('planner-results'),
+      visible: !_trufiBolOpen,
+      maintainState: true,
+      child: content,
+    );
+    if (child is Positioned) {
+      return Positioned(
+        key: const ValueKey('planner-side'),
+        top: child.top,
+        bottom: child.bottom,
+        left: child.left,
+        right: child.right,
+        width: child.width,
+        height: child.height,
+        child: hide(child.child),
+      );
+    }
+    return hide(child);
+  }
+
+  void _openTrufiBol({bool notices = false}) {
+    if (widget.trufiBol == null ||
+        _trufiBolOpen ||
+        (!notices && !(_itineraryDepartures?.ready ?? false))) {
+      return;
+    }
+    setState(() {
+      _trufiBolOpen = true;
+      _trufiBolSessionConfig = widget.trufiBol;
+      _trufiBolNotices = notices;
+      _trufiBolHeight = MediaQuery.sizeOf(context).height * .52;
+      _trufiBolSession++;
+    });
+    _applyItineraryActivity();
+  }
+
+  void _closeTrufiBol() {
+    if (!mounted) return;
+    setState(() {
+      _trufiBolOpen = false;
+      _trufiBolSessionConfig = null;
+      _trufiBolLayers = const [];
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _applyItineraryActivity();
+    });
+  }
+
+  void _focusTrufiBol(LatLng position) {
+    if (!mounted) return;
+    _mapController?.fitBounds(
+      LatLngBounds(
+        LatLng(
+          (position.latitude - .0001).clamp(-90, 90),
+          (position.longitude - .0001).clamp(-180, 180),
+        ),
+        LatLng(
+          (position.latitude + .0001).clamp(-90, 90),
+          (position.longitude + .0001).clamp(-180, 180),
+        ),
+      ),
+      padding: EdgeInsets.only(
+        top: 40,
+        left: 32,
+        right: 32,
+        bottom: _trufiBolHeight + 24,
+      ),
+      minZoom: 15,
+      maxZoom: 17,
     );
   }
 
@@ -2045,6 +2294,14 @@ class _HomeScreenState extends State<HomeScreen>
                   tooltip: mapEngineManager.engines.length > 1
                       ? null
                       : MapsLocalizations.of(context).mapSettings,
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (widget.trufiBol?.notices != null) ...[
+                IconButton.filledTonal(
+                  tooltip: HomeScreenLocalizations.of(context).trufiBolNotices,
+                  onPressed: () => _openTrufiBol(notices: true),
+                  icon: const Icon(Icons.campaign_outlined),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -2091,6 +2348,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildBottomSheetContent(RoutePlannerState state, ThemeData theme) {
     // Itinerary list - shrinkWrap: true because it's inside a scrollable bottom sheet
     return ItineraryList(
+      arrivalsBuilder: _buildItineraryArrivals,
       shrinkWrap: true,
       showStops: widget.config.showStops,
       showDetailOnLoad: _showDetailOnLoad,
@@ -2422,6 +2680,7 @@ class _HomeScreenState extends State<HomeScreen>
                   Flexible(
                     flex: 1,
                     child: ItineraryList(
+                      arrivalsBuilder: _buildItineraryArrivals,
                       showStops: widget.config.showStops,
                       showDetailOnLoad: _showDetailOnLoad,
                       onDetailStateChanged: (isShowing) {
@@ -2452,6 +2711,7 @@ class _HomeScreenState extends State<HomeScreen>
                 else
                   Expanded(
                     child: ItineraryList(
+                      arrivalsBuilder: _buildItineraryArrivals,
                       showStops: widget.config.showStops,
                       showDetailOnLoad: _showDetailOnLoad,
                       onDetailStateChanged: (isShowing) {
@@ -2773,6 +3033,7 @@ class _HomeScreenState extends State<HomeScreen>
       snap: true,
       snapSizes: [_cachedSheetMinSize, _sheetMidSize],
       onHeightChanged: (height) {
+        if (_trufiBolOpen) return;
         final maxHeight = constraints.maxHeight;
         _fitCameraUtil?.updatePadding(
           EdgeInsets.only(
@@ -3229,11 +3490,13 @@ class _DepartureTimeChip extends StatelessWidget {
                       color: colorScheme.primary,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      _getTimeModeLabel(timeMode, dateTime, l10n),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
+                    Flexible(
+                      child: Text(
+                        _getTimeModeLabel(timeMode, dateTime, l10n),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),

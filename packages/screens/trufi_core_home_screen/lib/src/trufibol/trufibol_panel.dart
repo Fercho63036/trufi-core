@@ -1,0 +1,577 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:trufi_core_base_widgets/trufi_core_base_widgets.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:trufi_core_maps/trufi_core_maps.dart';
+import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
+import 'package:trufi_core_utils/trufi_core_utils.dart';
+
+import '../../l10n/home_screen_localizations.dart';
+import 'home_screen_trufibol_config.dart';
+import 'itinerary_departures_cubit.dart';
+import 'itinerary_arrivals.dart';
+import 'nearby_departures_cubit.dart';
+import 'nearby_departures_panel.dart';
+import 'notices_cubit.dart';
+import 'notices_panel.dart';
+import 'trufibol_layers.dart';
+import 'trufibol_route_approach.dart';
+import 'trufibol_polling_cubit.dart';
+import 'vehicle_tracking_cubit.dart';
+import 'vehicle_tracking_panel.dart';
+
+/// Session content hosted over HomeScreen’s existing map.
+/// With onClose supplied, uses the native persistent TrufiBottomSheet.
+class TrufiBolPanel extends StatefulWidget {
+  const TrufiBolPanel({
+    super.key,
+    required this.config,
+    required this.locationService,
+    required this.onLayersChanged,
+    required this.onPassengerLocation,
+    required this.onFocus,
+    this.initialNotices = false,
+    this.itineraryDepartures,
+    this.noticesOnly = false,
+    this.hostAlive,
+    this.onClose,
+    this.onHeightChanged,
+  });
+  final HomeScreenTrufiBolConfig config;
+  final LocationService locationService;
+  final ValueChanged<List<TrufiLayer>> onLayersChanged;
+  final ValueChanged<LocationResult> onPassengerLocation;
+  final ValueChanged<LatLng> onFocus;
+  final bool initialNotices;
+  final ItineraryDeparturesCubit? itineraryDepartures;
+  final bool noticesOnly;
+  final VoidCallback? onClose;
+  final ValueChanged<double>? onHeightChanged;
+  final ValueListenable<bool>? hostAlive;
+
+  @override
+  State<TrufiBolPanel> createState() => _TrufiBolPanelState();
+}
+
+class _TrufiBolPanelState extends State<TrufiBolPanel>
+    with WidgetsBindingObserver {
+  late final NearbyDeparturesCubit _nearby;
+  late final TrufiBolNoticesCubit _notices;
+  VehicleTrackingCubit? _tracking;
+  StreamSubscription<TrufiBolLoadState<DepartureResponse>>? _trackingSub;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+  late bool _showNotices;
+  final _sheetController = DraggableScrollableController();
+  TrufiBolRouteApproach? _approach;
+  int _geometryGeneration = 0;
+  final Map<int, String> _variantLabels = {};
+  bool _catalogRequested = false;
+  bool _routeVisible = false;
+  bool _foreground = true;
+  bool _authorizationRequired = false;
+  bool _locating = false;
+  bool _locationFailed = false;
+  LocationPermissionStatus? _permission;
+  int _locationGeneration = 0;
+  ModalRoute<dynamic>? _panelRoute;
+  bool get _visible =>
+      _routeVisible && _foreground && (widget.hostAlive?.value ?? true);
+
+  @override
+  void initState() {
+    super.initState();
+    _showNotices =
+        widget.noticesOnly ||
+        widget.initialNotices ||
+        !widget.config.departuresEnabled;
+    _nearby = NearbyDeparturesCubit(widget.config);
+    _notices = TrufiBolNoticesCubit(widget.config);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+    widget.hostAlive?.addListener(_hostChanged);
+    _subscriptions.add(_nearby.stream.listen(_changed));
+    final itinerary = widget.itineraryDepartures;
+    if (itinerary != null) {
+      _subscriptions.add(itinerary.stream.listen(_changed));
+    }
+    _subscriptions.add(_notices.stream.listen(_changed));
+  }
+
+  void _hostChanged() {
+    if (widget.hostAlive?.value ?? true) return;
+    _routeVisible = false;
+    _locationGeneration++;
+    _applyActivity();
+    final route = _panelRoute;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.onClose == null &&
+          route != null &&
+          route.isActive) {
+        route.navigator?.removeRoute(route);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _changed(TrufiBolLoadState<dynamic> state) {
+    if (!mounted) return;
+    if (state.authorizationRequired && !_authorizationRequired) {
+      setState(() => _authorizationRequired = true);
+      _applyActivity();
+    }
+    _publishLayers();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _panelRoute = ModalRoute.of(context);
+    _routeVisible =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    _applyActivity();
+    _publishLayers();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _applyActivity();
+    _publishLayers();
+  }
+
+  void _applyActivity() {
+    final enabled = _visible && !_authorizationRequired;
+    if (widget.itineraryDepartures == null &&
+        enabled &&
+        !_showNotices &&
+        !_catalogRequested) {
+      _catalogRequested = true;
+      unawaited(_loadCatalog());
+    }
+    _nearby.setActive(
+      widget.itineraryDepartures == null &&
+          enabled &&
+          !_showNotices &&
+          _tracking == null,
+    );
+    // HomeScreen owns itinerary activity across card/detail/panel/waiting.
+    _tracking?.setActive(enabled && !_showNotices);
+    _notices.setActive(enabled && _showNotices);
+    if (widget.itineraryDepartures == null &&
+        enabled &&
+        !_showNotices &&
+        !_nearby.ready &&
+        !_locating &&
+        !_locationFailed) {
+      unawaited(_locate());
+    }
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final snapshot = await widget.config.repository.getRoutes();
+      if (!mounted) return;
+      final labels = <int, Set<String>>{};
+      for (final route in snapshot.data) {
+        labels
+            .putIfAbsent(route.osmRouteId, () => {})
+            .add(
+              '${route.subline.isEmpty ? route.routeName : route.subline} · ${route.from} → ${route.to}',
+            );
+      }
+      setState(() {
+        for (final entry in labels.entries) {
+          _variantLabels[entry.key] = entry.value.join(' / ');
+        }
+      });
+    } catch (_) {
+      // Optional labels: arrivals do not depend on catalogue availability.
+    }
+  }
+
+  Future<void> _resolveGeometry(TrufiBolVehicleSelection selection) async {
+    final generation = ++_geometryGeneration;
+    _approach = null;
+    final itinerary = widget.itineraryDepartures;
+    final planned = itinerary?.itinerary;
+    final index = itinerary?.legIndex;
+    try {
+      final geometry =
+          widget.itineraryDepartures?.identity?.geometry ??
+          await widget.config.geometryResolver?.resolve(selection.line.osm);
+      if (!mounted ||
+          generation != _geometryGeneration ||
+          !identical(_tracking?.selection, selection) ||
+          !identical(itinerary?.itinerary, planned) ||
+          itinerary?.legIndex != index) {
+        return;
+      }
+      _approach = geometry != null && index != null && planned != null
+          ? clipTrufiBolApproach(geometry, planned.legs[index])
+          : null;
+      _publishLayers();
+    } catch (_) {
+      // An optional host resolver cannot break the waiting session.
+    }
+  }
+
+  void _resize(double size) {
+    if (_sheetController.isAttached) {
+      unawaited(
+        _sheetController.animateTo(
+          size,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  Future<void> _locate() async {
+    if (_locating || !_visible || _authorizationRequired) return;
+    final generation = ++_locationGeneration;
+    _nearby.setActive(false);
+    _nearby.clearOrigin();
+    setState(() {
+      _locating = true;
+      _locationFailed = false;
+    });
+    try {
+      var permission = await widget.locationService.checkPermission();
+      if (!mounted || !_visible || generation != _locationGeneration) return;
+      if (permission == LocationPermissionStatus.denied) {
+        permission = await widget.locationService.requestPermission();
+      }
+      if (!mounted || generation != _locationGeneration) return;
+      _permission = permission;
+      if (permission != LocationPermissionStatus.granted) {
+        _locationFailed = true;
+        return;
+      }
+      final location = await widget.locationService.getCurrentLocation();
+      if (!mounted || generation != _locationGeneration) return;
+      if (!_visible) return;
+      if (location == null ||
+          !validTrufiBolCoordinates(location.latitude, location.longitude)) {
+        _locationFailed = true;
+        return;
+      }
+      widget.onPassengerLocation(location);
+      if (!_showNotices) {
+        widget.onFocus(LatLng(location.latitude, location.longitude));
+      }
+      _nearby.setOrigin(location.latitude, location.longitude);
+      _applyActivity();
+    } catch (_) {
+      if (mounted && generation == _locationGeneration) _locationFailed = true;
+    } finally {
+      if (mounted && generation == _locationGeneration) {
+        setState(() => _locating = false);
+      }
+    }
+  }
+
+  void _select(TrufiBolVehicleSelection selection) {
+    _nearby.setActive(false);
+    _trackingSub?.cancel();
+    _tracking?.close();
+    setState(() {
+      final itinerary = widget.itineraryDepartures;
+      _tracking = itinerary == null
+          ? VehicleTrackingCubit(widget.config, selection)
+          : VehicleTrackingCubit.fromItinerary(
+              widget.config,
+              selection,
+              itinerary,
+            );
+      _trackingSub = _tracking!.stream.listen(_changed);
+    });
+    unawaited(_resolveGeometry(selection));
+    _resize(MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35);
+    widget.onFocus(LatLng(selection.lat, selection.lon));
+    _applyActivity();
+    _publishLayers();
+  }
+
+  void _changeSelection() {
+    _geometryGeneration++;
+    _approach = null;
+    _resize(.52);
+    _trackingSub?.cancel();
+    _tracking?.close();
+    setState(() => _tracking = null);
+    _applyActivity();
+    _publishLayers();
+  }
+
+  void _publishLayers() {
+    // Lifecycle/dependency notifications can run during build. Publish only
+    // after the frame and compute from the current session, never old replies.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onLayersChanged(
+        _visible
+            ? buildTrufiBolLayers(
+                context: context,
+                lines: _showNotices
+                    ? const []
+                    : (widget.itineraryDepartures?.state.snapshot ??
+                                  _nearby.state.snapshot)
+                              ?.data
+                              .lines ??
+                          const [],
+                selection: _showNotices ? null : _tracking?.selection,
+                approach: _showNotices ? null : _approach,
+                notices: _showNotices
+                    ? _notices.state.snapshot?.data.notices ?? const []
+                    : const [],
+              )
+            : const [],
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _locationGeneration++;
+    _geometryGeneration++;
+    _sheetController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    widget.hostAlive?.removeListener(_hostChanged);
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    _trackingSub?.cancel();
+    _nearby.close();
+    _tracking?.close();
+    _notices.close();
+    super.dispose();
+  }
+
+  Widget _locationStatus(HomeScreenLocalizations l10n) {
+    final text = _locating
+        ? l10n.trufiBolLocating
+        : switch (_permission) {
+            LocationPermissionStatus.denied => l10n.trufiBolPermissionDenied,
+            LocationPermissionStatus.deniedForever =>
+              l10n.trufiBolPermissionPermanent,
+            LocationPermissionStatus.serviceDisabled =>
+              l10n.trufiBolLocationDisabled,
+            _ => l10n.trufiBolLocationError,
+          };
+    return Column(
+      children: [
+        if (_locating) const CircularProgressIndicator(),
+        Text(text),
+        if (!_locating)
+          OutlinedButton(
+            onPressed: () async {
+              if (_permission == LocationPermissionStatus.deniedForever) {
+                await widget.locationService.openAppSettings();
+              } else if (_permission ==
+                  LocationPermissionStatus.serviceDisabled) {
+                await widget.locationService.openLocationSettings();
+              }
+              if (mounted) await _locate();
+            },
+            child: Text(l10n.trufiBolLocationAction),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = HomeScreenLocalizations.of(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final title = Text(
+      _showNotices
+          ? l10n.trufiBolNotices
+          : _tracking != null
+          ? l10n.trufiBolWaiting
+          : l10n.trufiBolArrivals,
+      style: Theme.of(context).textTheme.titleLarge,
+    );
+    final actions = <Widget>[
+      if (_tracking != null && !_showNotices)
+        IconButton(
+          tooltip: l10n.trufiBolRecenter,
+          onPressed: () => widget.onFocus(
+            LatLng(_tracking!.selection.lat, _tracking!.selection.lon),
+          ),
+          icon: const Icon(Icons.center_focus_strong),
+        ),
+      IconButton(
+        tooltip: l10n.trufiBolClose,
+        onPressed: widget.onClose ?? () => Navigator.of(context).pop(),
+        icon: const Icon(Icons.close),
+      ),
+    ];
+    final header = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: largeText
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                title,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(children: actions),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: title),
+                ...actions,
+              ],
+            ),
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.noticesOnly &&
+            widget.itineraryDepartures == null &&
+            widget.config.departuresEnabled &&
+            widget.config.notices != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text(l10n.trufiBolArrivals),
+                  selected: !_showNotices,
+                  onSelected: (_) {
+                    setState(() => _showNotices = false);
+                    _applyActivity();
+                    _publishLayers();
+                  },
+                ),
+                ChoiceChip(
+                  label: Text(l10n.trufiBolNotices),
+                  selected: _showNotices,
+                  onSelected: (_) {
+                    setState(() => _showNotices = true);
+                    _applyActivity();
+                    _publishLayers();
+                  },
+                ),
+              ],
+            ),
+          ),
+        if (_authorizationRequired)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(l10n.trufiBolUnauthorized),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: _showNotices
+              ? BlocBuilder<
+                  TrufiBolNoticesCubit,
+                  TrufiBolLoadState<NoticesResponse>
+                >(
+                  bloc: _notices,
+                  builder: (context, state) => TrufiBolNoticesPanel(
+                    state: state,
+                    onRefresh: _authorizationRequired
+                        ? () {}
+                        : _notices.refresh,
+                    now: widget.config.clock(),
+                  ),
+                )
+              : _tracking != null
+              ? BlocBuilder<
+                  VehicleTrackingCubit,
+                  TrufiBolLoadState<DepartureResponse>
+                >(
+                  key: ObjectKey(_tracking),
+                  bloc: _tracking!,
+                  builder: (context, state) => VehicleTrackingPanel(
+                    cubit: _tracking!,
+                    state: state,
+                    onChange: _changeSelection,
+                    onStop: widget.onClose ?? () => Navigator.of(context).pop(),
+                  ),
+                )
+              : widget.itineraryDepartures != null
+              ? ItineraryArrivals(
+                  cubit: widget.itineraryDepartures!,
+                  onSelect: _select,
+                )
+              : Column(
+                  children: [
+                    if (!_nearby.ready) _locationStatus(l10n),
+                    if (_nearby.ready)
+                      OutlinedButton.icon(
+                        onPressed: _authorizationRequired ? null : _locate,
+                        icon: const Icon(Icons.my_location),
+                        label: Text(l10n.trufiBolSearchHere),
+                      ),
+                    if (_nearby.ready)
+                      BlocBuilder<
+                        NearbyDeparturesCubit,
+                        TrufiBolLoadState<DepartureResponse>
+                      >(
+                        bloc: _nearby,
+                        builder: (context, state) => NearbyDeparturesPanel(
+                          state: state,
+                          variantLabels: _variantLabels,
+                          onRefresh: _nearby.refresh,
+                          onSelect: _authorizationRequired ? (_) {} : _select,
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+    return PopScope(
+      canPop: widget.onClose == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          widget.onClose?.call();
+        } else {
+          _routeVisible = false;
+          _applyActivity();
+          _publishLayers();
+        }
+      },
+      child: widget.onClose != null
+          ? TrufiBottomSheet(
+              controller: _sheetController,
+              initialChildSize: .52,
+              minChildSize: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? .35
+                  : .18,
+              maxChildSize: .85,
+              snap: true,
+              snapSizes: const [.35, .52],
+              onHeightChanged: widget.onHeightChanged,
+              header: header,
+              child: content,
+            )
+          : SizedBox(
+              height: MediaQuery.sizeOf(context).height * .62,
+              child: Column(
+                children: [
+                  header,
+                  Expanded(child: SingleChildScrollView(child: content)),
+                ],
+              ),
+            ),
+    );
+  }
+}

@@ -393,6 +393,11 @@ class TrufiPlannerProvider extends IRoutingProvider {
           // the first pattern of the route — opening the wrong
           // variant whenever a route has > 1 pattern.
           tripPatternId: '${segment.route.id}#${segment.pattern.id}',
+          candidateTripIds: List.unmodifiable(segment.pattern.candidateTripIds),
+          tripId: segment.pattern.candidateTripIds.length == 1
+              ? segment.pattern.candidateTripIds.single
+              : null,
+          shapeId: segment.pattern.shapeId,
           intermediatePlaces: intermediatePlaces,
           serviceHours: _buildServiceHours(segment),
           // Resolve agency from the GTFS agencies list so the leg
@@ -818,7 +823,9 @@ class _TrufiPlannerInfo extends StatelessWidget {
     final l10n = RoutingLocalizations.of(context);
     final lines = [
       l10n.trufiPlannerInfoIntro,
-      isLocal ? l10n.trufiPlannerInfoLocalBody : l10n.trufiPlannerInfoRemoteBody,
+      isLocal
+          ? l10n.trufiPlannerInfoLocalBody
+          : l10n.trufiPlannerInfoRemoteBody,
     ];
 
     return Container(

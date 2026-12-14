@@ -46,6 +46,8 @@ void main() {
         stops: stops,
         pattern: RoutePattern(
           routeId: route.id,
+          candidateTripIds: ['trip-${route.id}'],
+          shapeId: 'shape-${route.id}',
           stopIds: stops.map((s) => s.id).toList(),
         ),
         transitDistance: 1000,
@@ -79,6 +81,9 @@ void main() {
       'BUS',
       'WALK',
     ]);
+    expect(itinerary.legs[1].candidateTripIds, ['trip-A']);
+    expect(itinerary.legs[1].tripId, 'trip-A');
+    expect(itinerary.legs[1].shapeId, 'shape-A');
     final walk = itinerary.legs[2];
     expect(walk.transitLeg, isFalse);
     expect(walk.fromPlace?.stopId, 'a1');

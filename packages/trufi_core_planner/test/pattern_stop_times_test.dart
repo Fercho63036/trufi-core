@@ -333,4 +333,53 @@ void main() {
       );
     });
   });
+  test(
+    'stop-sequence deduplication retains every trip candidate and JSON identity',
+    () {
+      final rows = [
+        (null, null),
+        (null, null),
+        (null, null),
+        (null, null),
+        (null, null),
+      ];
+      final data = feed({
+        'tA': timedTrip('tA', rows),
+        'tA2': timedTrip('tA2', rows),
+      });
+      final index = GtfsRouteIndex(data);
+      final pattern = index.patterns.single;
+      expect(pattern.candidateTripIds, ['tA', 'tA2']);
+      expect(RoutePattern.fromJson(pattern.toJson()).candidateTripIds, [
+        'tA',
+        'tA2',
+      ]);
+      final segment = RoutingSegment(
+        route: data.routes['A']!,
+        fromStop: stops['A']!,
+        toStop: stops['E']!,
+        stopCount: 5,
+        stops: stops.values.toList(),
+        pattern: pattern,
+      );
+      final path = RoutingPath(
+        originWalkDistance: 0,
+        originStop: stops['A']!,
+        segments: [segment],
+        destinationStop: stops['E']!,
+        destinationWalkDistance: 0,
+        score: 0,
+      );
+      expect(
+        RoutingPath.fromJson(
+          path.toJson(),
+        ).segments.single.pattern.candidateTripIds,
+        ['tA', 'tA2'],
+      );
+      final old = segment.toJson()
+        ..remove('candidateTripIds')
+        ..remove('shapeId');
+      expect(RoutingSegment.fromJson(old).pattern.candidateTripIds, isEmpty);
+    },
+  );
 }
