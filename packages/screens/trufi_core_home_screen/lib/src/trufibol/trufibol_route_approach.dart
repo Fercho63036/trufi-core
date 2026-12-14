@@ -122,8 +122,10 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   if (matches != 1 || uniqueStart == null || uniqueStart <= 0) return null;
   final prefix = _sample(slice(0, uniqueStart), 5);
   if (prefix == null || prefix.length * main.length > 2000000) return null;
-  // Do not invent a connector when the two sources disagree at boarding.
-  const junctionTolerance = .05;
+  // GTFS, stop coordinates and the planner may differ by a few metres. Use
+  // the same tolerance as the ordered match, retaining the projected GTFS
+  // endpoint rather than snapping it or inventing a connector to the leg.
+  const junctionTolerance = 15.0;
   if (prefix.last.distanceTo(origin) > junctionTolerance ||
       prefix.last.distanceTo(main.first) > junctionTolerance) {
     return null;

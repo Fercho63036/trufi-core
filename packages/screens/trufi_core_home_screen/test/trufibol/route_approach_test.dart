@@ -159,14 +159,50 @@ void main() {
       closeTo(p(101).longitude, 1e-12),
     );
   });
-  test('offset geometry is omitted instead of adding a straight connector', () {
-    expect(clip([p(0, 5), p(400, 5)], [p(100), p(300)]), isNull);
+  for (final offset in [.1, 5.0, 14.99]) {
+    test('offset GTFS ($offset m) stays visible without a connector', () {
+      final result = clip([p(0, offset), p(400, offset)], [p(100), p(300)])!;
+      expect(result.segments.single.first, p(0, offset));
+      expect(
+        result.segments.single.last.longitude,
+        closeTo(p(100).longitude, 1e-12),
+      );
+      expect(
+        result.segments.single.every(
+          (point) =>
+              (point.latitude - p(0, offset).latitude).abs() < 1e-12 &&
+              point.longitude <= p(100).longitude + 1e-12,
+        ),
+        isTrue,
+      );
+    });
+  }
+  test('offset itinerary start retains the GTFS boarding projection', () {
+    final result = clipTrufiBolApproach(
+      TrufiBolRouteGeometry(points: [p(0), p(400)]),
+      leg([p(100), p(300)]).copyWith(decodedPoints: [p(100, 5), p(300)]),
+    )!;
+    expect(result.segments.single.last, p(100));
+    expect(
+      result.segments.single.every((point) => point.latitude == 0),
+      isTrue,
+    );
   });
-  test('offset itinerary start is not joined to the GTFS boarding point', () {
+  test('offset above 15 m is omitted', () {
+    expect(clip([p(0, 15.01), p(400, 15.01)], [p(100), p(300)]), isNull);
     expect(
       clipTrufiBolApproach(
         TrufiBolRouteGeometry(points: [p(0), p(400)]),
-        leg([p(100), p(300)]).copyWith(decodedPoints: [p(100, 5), p(300)]),
+        leg([p(100), p(300)]).copyWith(decodedPoints: [p(100, 15.01), p(300)]),
+      ),
+      isNull,
+    );
+  });
+  test('boarding tolerance does not allow sources more than 15 m apart', () {
+    expect(
+      clipTrufiBolApproach(
+        TrufiBolRouteGeometry(points: [p(0, 10), p(400, 10)]),
+        leg([p(100), p(300)]).copyWith(decodedPoints: [p(100, -10), p(300)]),
       ),
       isNull,
     );

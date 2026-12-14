@@ -368,13 +368,28 @@ void main() {
     },
   );
 
-  for (final withPrefix in [false, true]) {
+  for (final (withPrefix, offsetStart) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
     testWidgets(
-      'selected card and detail share query; waiting returns to same detail and layers prefix=$withPrefix',
+      'selected card and detail share query; waiting returns to same detail and layers prefix=$withPrefix offset=$offsetStart',
       (tester) async {
         mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
         final repo = itineraryRepository();
-        final value = itinerary();
+        final value = itinerary(
+          legs: offsetStart
+              ? [
+                  transit().copyWith(
+                    decodedPoints: [
+                      LatLng(boarding.latitude + .00005, boarding.longitude),
+                      alighting,
+                    ],
+                  ),
+                ]
+              : null,
+        );
         final store = MemoryHomeRepository()
           ..plan = routing.Plan(itineraries: [value])
           ..selected = value
