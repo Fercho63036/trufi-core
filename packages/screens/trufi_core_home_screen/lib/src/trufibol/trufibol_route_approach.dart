@@ -122,9 +122,37 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   if (matches != 1 || uniqueStart == null || uniqueStart <= 0) return null;
   final prefix = _sample(slice(0, uniqueStart), 5);
   if (prefix == null || prefix.length * main.length > 2000000) return null;
+  // Do not invent a connector when the two sources disagree at boarding.
+  const junctionTolerance = .05;
+  if (prefix.last.distanceTo(origin) > junctionTolerance ||
+      prefix.last.distanceTo(main.first) > junctionTolerance) {
+    return null;
+  }
+  // Only the final visit to the boarding neighbourhood may enter the exclusion
+  // corridor. Keep the boundary cell too, so resampling cannot leave a gap.
+  var arrivalStart = prefix.length - 1;
+  while (arrivalStart > 0 &&
+      prefix[arrivalStart - 1].distanceTo(origin) <= 20) {
+    arrivalStart--;
+  }
+  if (arrivalStart > 0) arrivalStart--;
+  for (var i = arrivalStart + 1; i < prefix.length; i++) {
+    for (var j = 1; j < main.length; j++) {
+      if (_intersectsAwayFromBoarding(
+        prefix[i - 1],
+        prefix[i],
+        main[j - 1],
+        main[j],
+        origin,
+      )) {
+        return null;
+      }
+    }
+  }
   final segments = <List<LatLng>>[];
   var current = <LatLng>[];
-  // Excise any part within 15 m of the original leg, including repeated roads.
+  // Except for the verified arrival, excise parts within 15 m of the original
+  // leg, including repeated roads.
   // A five-metre cell is retained only when its midpoint is farther than
   // 17.5 m: its entire length is then outside the 15 m corridor.
   for (var i = 1; i < prefix.length; i++) {
@@ -144,7 +172,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
         break;
       }
     }
-    if (clear) {
+    if (clear || i > arrivalStart) {
       if (current.isEmpty) current.add(projection.unproject(a));
       current.add(projection.unproject(b));
     } else if (current.isNotEmpty) {
@@ -156,6 +184,38 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   return segments.isEmpty
       ? null
       : TrufiBolRouteApproach(segments, leg.routeColor);
+}
+
+// Allow a shared endpoint, but never restore a crossing or a repeated road
+// hidden by the corridor. Collinear overlap needs an explicit endpoint check.
+bool _intersectsAwayFromBoarding(
+  math.Point<double> a,
+  math.Point<double> b,
+  math.Point<double> c,
+  math.Point<double> d,
+  math.Point<double> boarding,
+) {
+  double cross(math.Point<double> u, math.Point<double> v) =>
+      u.x * v.y - u.y * v.x;
+  final ab = b - a, cd = d - c;
+  final denominator = cross(ab, cd);
+  if (denominator.abs() > .000000001) {
+    final t = cross(c - a, cd) / denominator;
+    final u = cross(c - a, ab) / denominator;
+    return t >= 0 &&
+        t <= 1 &&
+        u >= 0 &&
+        u <= 1 &&
+        _lerp(a, b, t).distanceTo(boarding) > .05;
+  }
+  for (final point in [a, b, c, d]) {
+    if (point.distanceTo(boarding) > .05 &&
+        point.distanceTo(_lerp(a, b, _fraction(point, a, b))) < .01 &&
+        point.distanceTo(_lerp(c, d, _fraction(point, c, d))) < .01) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Discrete Frechet reachability after <=10 m resampling: both polylines must

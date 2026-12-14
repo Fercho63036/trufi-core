@@ -40,10 +40,9 @@ void main() {
       final result = clip(shape, planned)!;
       expect(result.color, '673AB7');
       expect(result.segments.single.first, p(0));
+      expect(result.segments.single.last, p(100));
       expect(
-        result.segments
-            .expand((s) => s)
-            .every((v) => v.longitude < p(85).longitude),
+        result.segments.single.every((v) => v.longitude <= p(100).longitude),
         isTrue,
       );
       expect(shape, [p(0), p(400)]);
@@ -81,7 +80,7 @@ void main() {
       p(0, -200),
     ];
     final planned = [p(0), p(200), p(200, 200), p(0, 200), p(0)];
-    expect(clip(shape, planned), isNotNull);
+    expect(clip(shape, planned)!.segments.last.last, p(0));
   });
   test('uses interior direction at a repeated crossing', () {
     final shape = [
@@ -92,7 +91,7 @@ void main() {
       p(0),
       p(200, -200),
     ];
-    expect(clip(shape, [p(0), p(100, -100)]), isNotNull);
+    expect(clip(shape, [p(0), p(100, -100)])!.segments.last.last, p(0));
   });
   test('identical repeated passages are ambiguous and never guessed', () {
     final shape = [p(-200), p(0), p(200), p(200, 200), p(0, 200), p(0), p(200)];
@@ -135,9 +134,56 @@ void main() {
     final shape = [p(0), p(200), p(200, 100), p(-100, 100), p(-100), p(300)];
     final result = clip(shape, [p(-100), p(300)])!;
     expect(result.segments, hasLength(1));
+    expect(result.segments.single.last, p(-100));
     expect(
-      result.segments.single.every((v) => v.latitude > p(0, 15).latitude),
+      result.segments.single.every((v) => v.latitude > 0 || v == p(-100)),
       isTrue,
+    );
+  });
+  test('curved arrival preserves vertices all the way to boarding', () {
+    final shape = [p(-100, -100), p(-12, -12), p(-12), p(0), p(100)];
+    final result = clip(shape, [p(0), p(100)])!;
+    expect(
+      result.segments.single,
+      containsAllInOrder([p(-12, -12), p(-12), p(0)]),
+    );
+    expect(result.segments.single.last, p(0));
+  });
+  test('dense geometry connects at boarding inside an edge', () {
+    final result = clip(
+      [for (var x = 0; x <= 400; x += 5) p(x.toDouble())],
+      [p(101), p(301)],
+    )!;
+    expect(
+      result.segments.single.last.longitude,
+      closeTo(p(101).longitude, 1e-12),
+    );
+  });
+  test('offset geometry is omitted instead of adding a straight connector', () {
+    expect(clip([p(0, 5), p(400, 5)], [p(100), p(300)]), isNull);
+  });
+  test('offset itinerary start is not joined to the GTFS boarding point', () {
+    expect(
+      clipTrufiBolApproach(
+        TrufiBolRouteGeometry(points: [p(0), p(400)]),
+        leg([p(100), p(300)]).copyWith(decodedPoints: [p(100, 5), p(300)]),
+      ),
+      isNull,
+    );
+  });
+  test(
+    'terminal repeated road cannot be restored by the boarding exception',
+    () {
+      expect(
+        clip([p(200, 100), p(10, 100), p(10), p(0), p(100)], [p(0), p(100)]),
+        isNull,
+      );
+    },
+  );
+  test('terminal crossing away from boarding is not restored', () {
+    expect(
+      clip([p(-100, 10), p(10, 10), p(10, -10), p(0), p(100)], [p(0), p(100)]),
+      isNull,
     );
   });
   test('work budget omits optional context for oversized geometry', () {

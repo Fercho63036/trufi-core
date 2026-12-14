@@ -15,6 +15,8 @@ List<TrufiLayer> buildTrufiBolLayers({
   List<DepartureLine> lines = const [],
   TrufiBolVehicleSelection? selection,
   TrufiBolRouteApproach? approach,
+  // The itinerary already supplies its own boarding marker.
+  bool showBoardingMarkers = true,
   List<TransportNotice> notices = const [],
 }) {
   final l10n = HomeScreenLocalizations.of(context);
@@ -37,7 +39,7 @@ List<TrufiLayer> buildTrufiBolLayers({
     ),
   );
   final boarding = <TrufiMarker>[];
-  if (selection != null) {
+  if (showBoardingMarkers && selection != null) {
     boarding.add(
       marker(
         'trufibol-selected-reference',
@@ -50,7 +52,7 @@ List<TrufiLayer> buildTrufiBolLayers({
             : l10n.trufiBolBoarding,
       ),
     );
-  } else {
+  } else if (showBoardingMarkers) {
     for (var i = 0; i < lines.length; i++) {
       final stop = lines[i].stop;
       if (stop != null && validTrufiBolCoordinates(stop.lat, stop.lon)) {

@@ -9,6 +9,52 @@ import 'package:trufi_core_maps/trufi_core_maps.dart';
 import 'fakes.dart';
 
 void main() {
+  for (final selected in [false, true]) {
+    testWidgets(
+      'itinerary suppresses extra boarding markers; selected=$selected',
+      (tester) async {
+        late List<TrufiLayer> layers;
+        final line = departureLine();
+        final selection = TrufiBolVehicleSelection(
+          line: line,
+          vehicle: line.next.first,
+          source: snapshot(departure(lines: [line])),
+          useOriginReference: false,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates:
+                HomeScreenLocalizations.localizationsDelegates,
+            supportedLocales: HomeScreenLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                layers = buildTrufiBolLayers(
+                  context: context,
+                  lines: [line],
+                  selection: selected ? selection : null,
+                  showBoardingMarkers: false,
+                  approach: selected
+                      ? TrufiBolRouteApproach([
+                          [
+                            const LatLng(-17.4, -66.16),
+                            const LatLng(-17.395, -66.155),
+                          ],
+                        ], '673AB7')
+                      : null,
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        expect(layers.expand((layer) => layer.markers), isEmpty);
+        expect(
+          layers.map((layer) => layer.id),
+          selected ? ['trufibol-route-approach'] : isEmpty,
+        );
+      },
+    );
+  }
   for (final dark in [false, true]) {
     for (final routeColor in ['673AB7', '']) {
       testWidgets(

@@ -320,6 +320,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         _visible
             ? buildTrufiBolLayers(
                 context: context,
+                showBoardingMarkers: widget.itineraryDepartures == null,
                 lines: _showNotices
                     ? const []
                     : (widget.itineraryDepartures?.state.snapshot ??

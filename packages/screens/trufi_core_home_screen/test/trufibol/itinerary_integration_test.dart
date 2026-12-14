@@ -419,6 +419,7 @@ void main() {
         await tester.tap(find.text('View upcoming arrivals'));
         await tester.pumpAndSettle();
         expect(find.byType(TrufiBolPanel), findsOneWidget);
+        expect(moves.layers.any((l) => l.id == 'trufibol-boarding'), isFalse);
         expect(repo.calls, hasLength(1));
         await tester.ensureVisible(find.text('Wait for this vehicle'));
         await tester.tap(find.text('Wait for this vehicle'));
@@ -435,6 +436,7 @@ void main() {
             .where((l) => l.id == 'trufibol-route-approach')
             .toList();
         expect(extensions.length, withPrefix ? 1 : 0);
+        expect(moves.layers.any((l) => l.id == 'trufibol-boarding'), isFalse);
         expect(moves.layers.any((l) => l.id == 'trufibol-route'), isFalse);
         expect(
           moves.layers
@@ -449,6 +451,9 @@ void main() {
           originalMarkers,
         );
         if (withPrefix) {
+          expect(extensions.single.lines.single.position.last, boarding);
+          expect(extensions.single.lines.single.lineWidth, 3);
+          expect(originalLines.first.lineWidth, 6);
           expect(
             extensions.single.lines.single.color,
             originalLines.first.color.withValues(alpha: .35),
