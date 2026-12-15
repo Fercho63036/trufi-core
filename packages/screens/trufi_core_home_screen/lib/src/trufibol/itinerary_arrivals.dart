@@ -46,23 +46,48 @@ class ItineraryArrivals extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                l10n.trufiBolVehicleWait,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
+              if (onSelect == null || showRefresh)
+                Row(
+                  children: [
+                    if (onSelect == null)
+                      Expanded(
+                        child: Text(
+                          l10n.trufiBolVehicleWait,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (showRefresh)
+                      IconButton(
+                        tooltip: l10n.trufiBolRefresh,
+                        onPressed: state.loading || state.authorizationRequired
+                            ? null
+                            : cubit.refresh,
+                        icon: const Icon(Icons.refresh),
+                      ),
+                  ],
+                ),
               if (onSelect == null && vehicles.isNotEmpty) ...[
-                TrufiBolPlate(plate: vehicles.first.$2.plate),
-                TrufiBolEta(
-                  etaMin: vehicles.first.$2.etaMin,
-                  available:
-                      !state.stale &&
-                      !snapshot!.isStaleAt(cubit.config.clock()),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TrufiBolPlate(plate: vehicles.first.$2.plate),
+                    TrufiBolEta(
+                      etaMin: vehicles.first.$2.etaMin,
+                      available:
+                          !state.stale &&
+                          !snapshot!.isStaleAt(cubit.config.clock()),
+                    ),
+                  ],
                 ),
               ],
               TrufiBolStatus(
                 state: state,
                 onRefresh: cubit.refresh,
-                showRefresh: showRefresh,
+                showRefresh: false,
                 stale: vehicles.isEmpty ? null : false,
               ),
               if (snapshot != null && vehicles.isEmpty && !state.loading)
@@ -72,12 +97,17 @@ class ItineraryArrivals extends StatelessWidget {
                   onPressed: onOpen,
                   icon: const Icon(Icons.departure_board),
                   label: Text(l10n.trufiBolViewArrivals),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                 ),
               if (onSelect != null && snapshot != null)
                 for (final (line, vehicle) in vehicles)
                   Card(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

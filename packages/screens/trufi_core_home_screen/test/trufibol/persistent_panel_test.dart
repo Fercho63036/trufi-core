@@ -109,6 +109,25 @@ Future<void> select(WidgetTester tester, {bool last = false}) async {
 }
 
 void main() {
+  testWidgets('tracking starts compact after expanded arrivals', (
+    tester,
+  ) async {
+    final harness = SessionHarness();
+    await harness.pump(tester, FakeTrufiBolRepository());
+    final sheet = tester.widget<TrufiBottomSheet>(
+      find.byType(TrufiBottomSheet),
+    );
+    sheet.controller!.jumpTo(.8);
+    await tester.pumpAndSettle();
+    expect(harness.height, closeTo(600 * .8, 2));
+    await select(tester);
+    expect(harness.height, closeTo(600 * .35, 2));
+    sheet.controller!.jumpTo(.7);
+    await tester.pumpAndSettle();
+    expect(harness.height, closeTo(600 * .7, 2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('arrivals scroll keeps controls and returns from tracking', (
     tester,
   ) async {

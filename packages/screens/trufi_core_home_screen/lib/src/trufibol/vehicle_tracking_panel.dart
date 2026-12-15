@@ -25,40 +25,53 @@ class VehicleTrackingPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
+    final theme = Theme.of(context);
     final selection = cubit.selection;
     final vehicle = cubit.lastArrival;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
-          spacing: 12,
-          runSpacing: 8,
+          spacing: 8,
+          runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             RouteBadge(
               label: selection.line.line,
-              color: Theme.of(context).colorScheme.primary,
+              color: theme.colorScheme.primary,
               variant: RouteBadgeVariant.chip,
             ),
+            Text(selection.line.dest, style: theme.textTheme.titleSmall),
             Text(
-              selection.line.dest,
-              style: Theme.of(context).textTheme.titleMedium,
+              selection.line.lineType,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
-        Text(selection.line.lineType),
-        TrufiBolPlate(
-          plate: selection.vehicle.plate,
-          simulated: cubit.gpsPosition?.simulated ?? false,
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TrufiBolPlate(
+              plate: selection.vehicle.plate,
+              simulated: cubit.gpsPosition?.simulated ?? false,
+            ),
+            TrufiBolEta(
+              etaMin: vehicle.etaMin,
+              available: !cubit.lastArrivalStale && !cubit.missing,
+            ),
+          ],
         ),
-        TrufiBolEta(
-          etaMin: vehicle.etaMin,
-          available: !cubit.lastArrivalStale && !cubit.missing,
-        ),
+        const SizedBox(height: 4),
         Text(
           selection.useOriginReference
               ? l10n.trufiBolReference
               : l10n.trufiBolBoarding,
+          style: theme.textTheme.bodyMedium,
         ),
         if (!selection.useOriginReference &&
             selection.plannedBoardingPoint == null)
@@ -77,7 +90,7 @@ class VehicleTrackingPanel extends StatelessWidget {
           Text(l10n.trufiBolLocationUnavailable),
         Wrap(
           spacing: 8,
-          runSpacing: 8,
+          runSpacing: 4,
           children: [
             OutlinedButton(
               onPressed: onChange,

@@ -110,6 +110,71 @@ Future<void> removePanel(WidgetTester tester) async {
 void main() {
   installHomeTestDefaults();
 
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets(
+      'arrival card uses themed contrast and compact plate ETA row $brightness',
+      (tester) async {
+        final scheme = ColorScheme.fromSeed(
+          seedColor: Colors.teal,
+          brightness: brightness,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(colorScheme: scheme, useMaterial3: true),
+            localizationsDelegates:
+                HomeScreenLocalizations.localizationsDelegates,
+            supportedLocales: HomeScreenLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: NearbyDeparturesPanel(
+                  state: TrufiBolLoadState(
+                    snapshot: snapshot(
+                      departure(
+                        lines: [
+                          departureLine(next: [arrival(eta: 7)]),
+                        ],
+                      ),
+                    ),
+                  ),
+                  clock: () => fixtureTime,
+                  onRefresh: () {},
+                  onSelect: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final plate = find.text('Plate: 9120SIM');
+        final eta = find.text('Estimated arrival in 7 min');
+        expect(
+          tester.getTopLeft(plate).dy,
+          closeTo(tester.getTopLeft(eta).dy, 8),
+        );
+        expect(
+          tester.widget<Card>(find.byType(Card).first).color,
+          scheme.surfaceContainerHigh,
+        );
+        final plateContainer = tester.widget<Container>(
+          find.ancestor(of: plate, matching: find.byType(Container)).first,
+        );
+        final decoration = plateContainer.decoration! as BoxDecoration;
+        expect(decoration.color, scheme.secondaryContainer);
+        expect(decoration.border!.top.color, scheme.outline);
+        expect(
+          tester.widget<Text>(plate).style!.color,
+          scheme.onSecondaryContainer,
+        );
+        final etaText = tester.widget<Text>(eta);
+        final span = etaText.textSpan! as TextSpan;
+        expect((span.children![1] as TextSpan).style!.color, scheme.primary);
+        expect(
+          find.widgetWithText(FilledButton, 'Wait for this vehicle'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
   testWidgets('nearby tap rechecks current snapshot and authorization', (
     tester,
   ) async {
@@ -225,6 +290,11 @@ void main() {
       now = fixtureTime.add(const Duration(seconds: 15));
       await show(true);
       expect(find.text('Arrival temporarily unavailable'), findsWidgets);
+      final unavailable = find.text('Arrival temporarily unavailable').first;
+      expect(
+        tester.widget<Text>(unavailable).style?.color,
+        Theme.of(tester.element(unavailable)).colorScheme.onSurfaceVariant,
+      );
       expect(find.text('Estimated arrival in 7 min'), findsNothing);
       expect(
         tester

@@ -416,6 +416,15 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
             );
       _trackingSub = _tracking!.stream.listen(_changed);
     });
+    // The same sheet controller survives the view change. Start tracking at
+    // its compact height even when arrivals were expanded manually.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tracking != null && _sheetController.isAttached) {
+        _sheetController.jumpTo(
+          MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35,
+        );
+      }
+    });
     unawaited(_resolveGeometry(selection));
     widget.onFocus(LatLng(selection.lat, selection.lon));
     _applyActivity();
@@ -526,13 +535,18 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
     final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final compactHeader =
+        largeText ||
+        MediaQuery.sizeOf(context).width < (_tracking != null ? 460 : 390);
     final title = Text(
       _showNotices
           ? l10n.trufiBolNotices
           : _tracking != null
           ? l10n.trufiBolWaiting
           : l10n.trufiBolArrivals,
-      style: Theme.of(context).textTheme.titleLarge,
+      style: Theme.of(context).textTheme.titleSmall,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
     final actions = <Widget>[
       if (!_showNotices)
@@ -578,8 +592,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           )
         : null;
     final header = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: largeText
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: compactHeader
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -645,7 +659,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
             ),
           ),
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: _showNotices
               ? BlocBuilder<
                   TrufiBolNoticesCubit,

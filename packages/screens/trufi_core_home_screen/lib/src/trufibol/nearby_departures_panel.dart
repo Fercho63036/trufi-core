@@ -30,6 +30,7 @@ class NearbyDeparturesPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
+    final theme = Theme.of(context);
     final snapshot = state.snapshot;
     // Names are presentation only: different OSM relations never merge.
     final groups = <(int, String), List<DepartureLine>>{};
@@ -75,8 +76,10 @@ class NearbyDeparturesPanel extends StatelessWidget {
           Text(l10n.trufiBolEmpty),
         for (final lines in groups.values)
           Card(
+            color: theme.colorScheme.surfaceContainerHigh,
+            margin: const EdgeInsets.symmetric(vertical: 4),
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -88,22 +91,25 @@ class NearbyDeparturesPanel extends StatelessWidget {
                         color: Theme.of(context).colorScheme.primary,
                         variant: RouteBadgeVariant.chip,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           lines.first.dest,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: theme.textTheme.titleSmall,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
                   Text(
                     '${lines.first.lineType} · ${lines.first.direction == 'outbound'
                         ? l10n.trufiBolOutbound
                         : lines.first.direction == 'return'
                         ? l10n.trufiBolReturn
                         : ''}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   if (variantLabel(lines.first) case final label?) Text(label),
                   for (final line in lines) ...[
@@ -178,13 +184,21 @@ class VehicleArrivalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TrufiBolEta(etaMin: vehicle.etaMin, available: etaAvailable),
-          TrufiBolPlate(plate: vehicle.plate),
-          FilledButton.tonal(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TrufiBolPlate(plate: vehicle.plate),
+              TrufiBolEta(etaMin: vehicle.etaMin, available: etaAvailable),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FilledButton(
             onPressed: enabled ? onSelect : null,
             child: Text(
               (plannedBoarding || hasTrufiBolBoardingPoint(line))
@@ -214,16 +228,24 @@ class TrufiBolPlate extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
+            color: theme.colorScheme.secondaryContainer,
             border: Border.all(color: theme.colorScheme.outline),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
             HomeScreenLocalizations.of(context).trufiBolPlate(plate),
-            style: theme.textTheme.labelLarge,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onSecondaryContainer,
+            ),
           ),
         ),
         if (simulated && !plate.endsWith('SIM'))
-          Text('SIM', style: theme.textTheme.labelLarge),
+          Text(
+            'SIM',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }
@@ -237,7 +259,12 @@ class TrufiBolEta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
-    final style = Theme.of(context).textTheme.bodyLarge;
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: available
+          ? theme.colorScheme.onSurface
+          : theme.colorScheme.onSurfaceVariant,
+    );
     if (!available || etaMin == 0) {
       return Text(
         !available ? l10n.trufiBolUnavailable : l10n.trufiBolArriving,
@@ -255,7 +282,10 @@ class TrufiBolEta extends StatelessWidget {
           TextSpan(text: label.substring(0, index)),
           TextSpan(
             text: minutes,
-            style: Theme.of(context).textTheme.titleLarge,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: theme.colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           TextSpan(text: label.substring(index + minutes.length)),
         ],
