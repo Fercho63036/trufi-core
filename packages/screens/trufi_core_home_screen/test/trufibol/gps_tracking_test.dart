@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
@@ -52,4 +55,100 @@ void main() {
       await cubit.close();
     },
   );
+
+  test(
+    'GPS expires during a pending request without changing plate or ETA',
+    () {
+      fakeAsync((time) {
+        DateTime now() => fixtureTime.add(time.elapsed);
+        final pending = Completer<DataSnapshot<TrufiBolGpsSnapshot>>();
+        final repo = FakeTrufiBolRepository();
+        repo.onGps = (_) => repo.gpsCalls == 1
+            ? Future.value(gpsSnapshot(now(), [gps(fixtureTime)]))
+            : pending.future;
+        final config = HomeScreenTrufiBolConfig(
+          repository: repo,
+          gpsTrackingEnabled: true,
+          clock: now,
+        );
+        final cubit = VehicleTrackingCubit(config, selection());
+        final emissions = <bool>[];
+        final subscription = cubit.stream.listen(
+          (_) => emissions.add(cubit.gpsUnavailable),
+        );
+        cubit.setActive(true);
+        time.elapse(Duration.zero);
+        time.flushMicrotasks();
+        expect(cubit.gpsUnavailable, isFalse);
+        expect(emissions, contains(false));
+        time.elapse(const Duration(seconds: 20));
+        time.flushMicrotasks();
+        expect(repo.gpsCalls, 2);
+        time.elapse(const Duration(seconds: 70));
+        expect(cubit.gpsUnavailable, isFalse);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(cubit.gpsUnavailable, isTrue);
+        expect(emissions.last, isTrue);
+        expect(cubit.selection.vehicle.plate, '9120SIM');
+        expect(cubit.lastArrival.etaMin, selection().vehicle.etaMin);
+        expect(repo.gpsCalls, 2);
+        time.elapse(const Duration(seconds: 10));
+        cubit.close();
+        subscription.cancel();
+        pending.complete(gpsSnapshot(now(), [gps(now(), lat: -17.36)]));
+        time.flushMicrotasks();
+        expect(time.pendingTimers, isEmpty);
+      });
+    },
+  );
+
+  test('empty, repeated, older and failed reads do not refresh GPS age', () {
+    fakeAsync((time) {
+      DateTime now() => fixtureTime.add(time.elapsed);
+      final repo = FakeTrufiBolRepository();
+      repo.onGps = (_) => switch (repo.gpsCalls) {
+        1 => Future.value(gpsSnapshot(now(), [gps(fixtureTime)])),
+        2 => Future.value(gpsSnapshot(now(), [gps(fixtureTime)])),
+        3 => Future.value(
+          gpsSnapshot(now(), [
+            gps(fixtureTime.subtract(const Duration(seconds: 1))),
+          ]),
+        ),
+        4 => Future.value(gpsSnapshot(now(), [])),
+        5 => Future.error(const TrufiBolException(TrufiBolErrorKind.network)),
+        6 => Future.value(gpsSnapshot(now(), [gps(fixtureTime)])),
+        _ => Future.value(gpsSnapshot(now(), [gps(now(), lat: -17.36)])),
+      };
+      final cubit = VehicleTrackingCubit(
+        HomeScreenTrufiBolConfig(
+          repository: repo,
+          gpsTrackingEnabled: true,
+          clock: now,
+        ),
+        selection(),
+      )..setActive(true);
+      time.elapse(Duration.zero);
+      time.flushMicrotasks();
+      final original = cubit.gpsPosition;
+      for (var i = 0; i < 4; i++) {
+        time.elapse(const Duration(seconds: 20));
+        time.flushMicrotasks();
+        expect(cubit.gpsPosition, same(original));
+        expect(cubit.gpsUnavailable, isFalse);
+      }
+      time.elapse(const Duration(seconds: 10, milliseconds: 1));
+      expect(cubit.gpsUnavailable, isTrue);
+      time.elapse(const Duration(seconds: 9, milliseconds: 999));
+      time.flushMicrotasks();
+      expect(cubit.gpsPosition, same(original));
+      expect(cubit.gpsUnavailable, isTrue);
+      time.elapse(const Duration(seconds: 20));
+      time.flushMicrotasks();
+      expect(cubit.gpsPosition?.lat, -17.36);
+      expect(cubit.gpsUnavailable, isFalse);
+      cubit.close();
+      time.flushMicrotasks();
+      expect(time.pendingTimers, isEmpty);
+    });
+  });
 }

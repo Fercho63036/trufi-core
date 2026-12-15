@@ -204,9 +204,14 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     final planned = itinerary?.itinerary;
     final index = itinerary?.legIndex;
     try {
-      final geometry =
-          widget.itineraryDepartures?.identity?.geometry ??
-          await widget.config.geometryResolver?.resolve(selection.line.osm);
+      TrufiBolRouteGeometry? geometry;
+      try {
+        geometry =
+            widget.itineraryDepartures?.identity?.geometry ??
+            await widget.config.geometryResolver?.resolve(selection.line.osm);
+      } catch (_) {
+        // A missing GTFS approach may still use validated route context.
+      }
       if (!mounted ||
           generation != _geometryGeneration ||
           !identical(_tracking?.selection, selection) ||
@@ -249,10 +254,12 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
               planned.legs[index],
             );
             if (approach != null &&
-                gtfsApproach != null &&
+                gtfsApproach == null &&
                 mounted &&
                 generation == _geometryGeneration &&
-                identical(_tracking?.selection, selection)) {
+                identical(_tracking?.selection, selection) &&
+                identical(itinerary?.itinerary, planned) &&
+                itinerary?.legIndex == index) {
               _approach = approach;
             }
           }

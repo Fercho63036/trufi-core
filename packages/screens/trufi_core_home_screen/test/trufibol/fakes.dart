@@ -5,6 +5,25 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 final fixtureTime = DateTime.utc(2026, 12, 14, 14, 55);
 
+TrufiBolVehiclePosition gps(DateTime timestamp, {double lat = -17.37}) =>
+    TrufiBolVehiclePosition(
+      plate: '9120SIM',
+      osmRouteId: 10692381,
+      directionId: 1,
+      lat: lat,
+      lon: -66.15,
+      timestamp: timestamp,
+      ageSeconds: 0,
+    );
+
+DataSnapshot<TrufiBolGpsSnapshot> gpsSnapshot(
+  DateTime now,
+  List<TrufiBolVehiclePosition> vehicles,
+) => snapshot(
+  TrufiBolGpsSnapshot(generated: now, vehicles: vehicles),
+  at: now,
+);
+
 DepartureResponse departure({List<DepartureLine>? lines}) => DepartureResponse(
   ok: true,
   time: fixtureTime,
@@ -105,6 +124,7 @@ class FakeTrufiBolRepository implements TrufiBolRepository {
   int routesCalls = 0;
   int gpsCalls = 0;
   Future<DataSnapshot<TrufiBolGpsSnapshot>> Function(int osm)? onGps;
+  Future<DataSnapshot<TrufiBolRouteGeometries>> Function(int osm)? onGeometry;
   bool disposed = false;
   int active = 0;
   int maxActive = 0;
@@ -190,15 +210,17 @@ class FakeTrufiBolRepository implements TrufiBolRepository {
   Future<DataSnapshot<TrufiBolRouteGeometries>> getRouteGeometries({
     required int osm,
     bool refresh = false,
-  }) => Future.value(
-    snapshot(
-      TrufiBolRouteGeometries(
-        attribution: '© OpenStreetMap contributors',
-        routes: [],
-      ),
-      at: now(),
-    ),
-  );
+  }) =>
+      onGeometry?.call(osm) ??
+      Future.value(
+        snapshot(
+          TrufiBolRouteGeometries(
+            attribution: '© OpenStreetMap contributors',
+            routes: [],
+          ),
+          at: now(),
+        ),
+      );
 
   @override
   void dispose() {

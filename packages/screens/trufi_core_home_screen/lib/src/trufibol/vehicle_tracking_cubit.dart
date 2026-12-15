@@ -71,6 +71,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   bool _gpsActive = false;
   bool _gpsBusy = false;
   int _gpsGeneration = 0;
+  TrufiBolVehiclePosition? _publishedGpsPosition;
   TrufiBolVehiclePosition? gpsPosition;
   TrufiBolException? gpsError;
   DateTime? gpsReceivedAt;
@@ -82,6 +83,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
     _gpsActive = value;
     _gpsTimer?.cancel();
     _gpsExpiry?.cancel();
+    _publishGps();
     if (value) _scheduleGps(Duration.zero);
   }
 
@@ -148,8 +150,23 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
 
   void _publishGps() {
     _gpsExpiry?.cancel();
-    if (!isClosed) emit(state);
     final position = gpsPosition;
+    final visible = _gpsActive && position != null && position.freshAt(clock())
+        ? position
+        : null;
+    if (!identical(visible, _publishedGpsPosition) && !isClosed) {
+      _publishedGpsPosition = visible;
+      final previous = state;
+      emit(
+        TrufiBolLoadState(
+          snapshot: previous.snapshot,
+          error: previous.error,
+          loading: previous.loading,
+          stale: previous.stale,
+          attempted: previous.attempted,
+        ),
+      );
+    }
     if (position != null && _gpsActive && position.freshAt(clock())) {
       final remaining = const Duration(seconds: 90) - position.ageAt(clock());
       _gpsExpiry = Timer(

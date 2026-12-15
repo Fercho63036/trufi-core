@@ -110,6 +110,45 @@ Future<void> removePanel(WidgetTester tester) async {
 void main() {
   installHomeTestDefaults();
 
+  testWidgets('map removes expired GPS marker while HTTP remains pending', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final pending = Completer<DataSnapshot<TrufiBolGpsSnapshot>>();
+    final repo = FakeTrufiBolRepository();
+    repo.onGps = (_) => repo.gpsCalls == 1
+        ? Future.value(gpsSnapshot(now, [gps(fixtureTime)]))
+        : pending.future;
+    List<TrufiLayer> layers = [];
+    await pumpPanel(
+      tester,
+      HomeScreenTrufiBolConfig(
+        repository: repo,
+        gpsTrackingEnabled: true,
+        clock: () => now,
+      ),
+      onLayers: (value) => layers = value,
+    );
+    await tester.ensureVisible(find.text('Wait for this vehicle').first);
+    await tester.tap(find.text('Wait for this vehicle').first);
+    await tester.pumpAndSettle();
+    bool hasVehicle() =>
+        layers.any((layer) => layer.id == 'trufibol-selected-vehicle');
+    expect(hasVehicle(), isTrue);
+    now = now.add(const Duration(seconds: 20));
+    await tester.pump(const Duration(seconds: 20));
+    expect(repo.gpsCalls, 2);
+    now = now.add(const Duration(seconds: 70, milliseconds: 1));
+    await tester.pump(const Duration(seconds: 70, milliseconds: 1));
+    await tester.pump();
+    expect(hasVehicle(), isFalse);
+    expect(repo.gpsCalls, 2);
+    await removePanel(tester);
+    pending.complete(gpsSnapshot(now, [gps(now)]));
+    await tester.pump();
+    expect(hasVehicle(), isFalse);
+  });
+
   test('HomeScreenTrufiScreen passes optional feature config to widget', () {
     final config = configFor(FakeTrufiBolRepository());
     final screen = HomeScreenTrufiScreen(

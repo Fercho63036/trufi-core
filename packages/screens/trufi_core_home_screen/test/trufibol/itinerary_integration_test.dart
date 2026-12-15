@@ -118,7 +118,135 @@ FakeTrufiBolRepository itineraryRepository() =>
         ),
       );
 
+class _GeometryFailure implements TrufiBolGeometryResolver {
+  @override
+  Future<TrufiBolRouteGeometry?> resolve(int osm) =>
+      Future.error(StateError('GTFS unavailable'));
+}
+
+class _IdentityWithoutGeometry implements TrufiBolItineraryResolver {
+  @override
+  Future<TrufiBolItineraryIdentity?> resolveLeg(routing.Leg leg) async =>
+      const TrufiBolItineraryIdentity(osm: 101);
+}
+
 void main() {
+  for (final (
+        name,
+        gtfsPrefix,
+        osm,
+        direction,
+        validClip,
+        throws,
+        expectedStart,
+      )
+      in [
+        (
+          'GTFS wins over a different valid GeoJSON',
+          true,
+          101,
+          1,
+          true,
+          false,
+          -17.392,
+        ),
+        (
+          'GeoJSON supplies missing GTFS approach',
+          false,
+          101,
+          1,
+          true,
+          false,
+          -17.393,
+        ),
+        (
+          'GeoJSON survives GTFS resolver failure',
+          false,
+          101,
+          1,
+          true,
+          true,
+          -17.393,
+        ),
+        ('wrong OSM is rejected', false, 102, 1, true, false, null),
+        ('wrong direction is rejected', false, 101, 0, true, false, null),
+        ('invalid GeoJSON clip is rejected', false, 101, 1, false, false, null),
+      ]) {
+    testWidgets('approach priority: $name', (tester) async {
+      mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
+      final repo = itineraryRepository();
+      repo.onGeometry = (_) async => snapshot(
+        TrufiBolRouteGeometries(
+          attribution: '© OpenStreetMap contributors',
+          routes: [
+            TrufiBolRouteGeometryFeature(
+              osmRouteId: osm,
+              directionId: direction,
+              points: validClip
+                  ? [(-66.153, -17.393), (-66.15, -17.39), (-66.14, -17.38)]
+                  : [(-66.17, -17.42), (-66.16, -17.41)],
+            ),
+          ],
+        ),
+      );
+      final value = itinerary();
+      final store = MemoryHomeRepository()
+        ..plan = routing.Plan(itineraries: [value])
+        ..selected = value
+        ..from = homeFrom
+        ..to = homeTo;
+      final planner = RoutePlannerCubit(
+        repository: store,
+        requestService: ScriptedPlanService(),
+      );
+      await planner.initialize();
+      final moves = await pumpHome(
+        tester,
+        planner,
+        trufiBol: HomeScreenTrufiBolConfig(
+          repository: repo,
+          clock: () => fixtureTime,
+          geometryResolver: throws
+              ? _GeometryFailure()
+              : identityResolver(withPrefix: gtfsPrefix),
+          itineraryResolver: throws ? _IdentityWithoutGeometry() : null,
+          gpsTrackingEnabled: true,
+        ),
+      );
+      final originalLines = moves.layers
+          .where((layer) => !layer.id.startsWith('trufibol'))
+          .expand((layer) => layer.lines)
+          .toList();
+      await tester.tap(find.byType(ItineraryCard));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('View upcoming arrivals'));
+      await tester.tap(find.text('View upcoming arrivals'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Wait for this vehicle'));
+      await tester.tap(find.text('Wait for this vehicle'));
+      await tester.pumpAndSettle();
+      final approach = moves.layers
+          .where((layer) => layer.id == 'trufibol-route-approach')
+          .toList();
+      if (expectedStart == null) {
+        expect(approach, isEmpty);
+      } else {
+        expect(approach, hasLength(1));
+        final points = approach.single.lines.single.position;
+        expect(points.first.latitude, closeTo(expectedStart, .00001));
+        expect(points.last, boarding);
+      }
+      expect(
+        moves.layers
+            .where((layer) => !layer.id.startsWith('trufibol'))
+            .expand((layer) => layer.lines),
+        originalLines,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await planner.close();
+    });
+  }
+
   test('Leg identity survives JSON and copy; old JSON carries no identity', () {
     final leg = transit().copyWith(tripId: 'trip-a');
     final restored = routing.Leg.fromJson(leg.toJson());
