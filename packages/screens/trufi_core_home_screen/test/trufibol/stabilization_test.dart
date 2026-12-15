@@ -140,21 +140,20 @@ void main() {
       final second = rig.track(1);
       time.flushMicrotasks();
       expect(rig.requests, 1);
-      time.elapse(const Duration(seconds: 10));
-      expect(second.state.stale, isTrue);
+      time.elapse(const Duration(seconds: 9));
+      expect(second.state.stale, isFalse);
       expect(second.lastSeenAt, fixtureTime);
-      time.elapse(const Duration(seconds: 4));
       expect(rig.requests, 1);
       time.elapse(const Duration(seconds: 1));
       time.flushMicrotasks();
       expect(rig.requests, 2);
-      expect(second.lastSeenAt, fixtureTime.add(const Duration(seconds: 20)));
+      expect(second.lastSeenAt, fixtureTime.add(const Duration(seconds: 15)));
       expect(second.lastArrival.plate, 'OTHER1');
       expect(second.state.stale, isFalse);
       second.close();
       time.flushMicrotasks();
       expect(rig.departures.active, isTrue);
-      time.elapse(const Duration(seconds: 20));
+      time.elapse(const Duration(seconds: 15));
       time.flushMicrotasks();
       expect(rig.requests, 3);
       expect(rig.maxActive, 1);
@@ -253,7 +252,7 @@ void main() {
         );
         time.flushMicrotasks();
         final tracking = rig.track();
-        time.elapse(const Duration(seconds: 20));
+        time.elapse(const Duration(seconds: 15));
         time.flushMicrotasks();
         tracking.refresh();
         time.elapse(const Duration(seconds: 15));
@@ -277,7 +276,7 @@ void main() {
         expect(tracking.lastArrival.etaMin, 2);
         expect(
           tracking.lastSeenAt,
-          fixtureTime.add(const Duration(seconds: 55)),
+          fixtureTime.add(const Duration(seconds: 50)),
         );
         tracking.close();
         rig.dispose();
@@ -298,7 +297,7 @@ void main() {
         );
         time.flushMicrotasks();
         final tracking = rig.track();
-        time.elapse(const Duration(seconds: 20));
+        time.elapse(const Duration(seconds: 15));
         time.flushMicrotasks();
         expect(tracking.state.error?.kind, TrufiBolErrorKind.network);
         time.elapse(const Duration(seconds: 20));
@@ -306,7 +305,7 @@ void main() {
         expect(rig.requests, 3);
         expect(
           tracking.state.error?.retryAt,
-          fixtureTime.add(const Duration(seconds: 70)),
+          fixtureTime.add(const Duration(seconds: 65)),
         );
         tracking.refresh();
         time.elapse(const Duration(seconds: 29));
@@ -475,7 +474,7 @@ void main() {
   });
 
   testWidgets(
-    'only initial loading shows progress; stale ETA remains labelled',
+    'only initial loading shows progress; stale data has a useful status',
     (tester) async {
       Future<void> show(TrufiBolLoadState<DepartureResponse> state) =>
           tester.pumpWidget(
@@ -503,7 +502,7 @@ void main() {
         ),
       );
       expect(find.byType(LinearProgressIndicator), findsNothing);
-      expect(find.text('Last available estimate'), findsOneWidget);
+      expect(find.text('Updating arrivals'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

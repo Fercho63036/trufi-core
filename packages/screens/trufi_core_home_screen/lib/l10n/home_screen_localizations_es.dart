@@ -568,6 +568,18 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
   String get trufiBolRefresh => 'Actualizar';
 
   @override
+  String trufiBolPlate(String plate) {
+    return 'Placa: $plate';
+  }
+
+  @override
+  String get trufiBolLocationUnavailable =>
+      'Ubicación temporalmente no disponible';
+
+  @override
+  String get trufiBolUnavailable => 'Llegada temporalmente no disponible';
+
+  @override
   String get trufiBolLoading => 'Actualizando llegadas';
 
   @override

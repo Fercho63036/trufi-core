@@ -570,6 +570,18 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
   String get trufiBolRefresh => 'Aktualisieren';
 
   @override
+  String trufiBolPlate(String plate) {
+    return 'Kennzeichen: $plate';
+  }
+
+  @override
+  String get trufiBolLocationUnavailable =>
+      'Standort vorübergehend nicht verfügbar';
+
+  @override
+  String get trufiBolUnavailable => 'Ankunft vorübergehend nicht verfügbar';
+
+  @override
   String get trufiBolLoading => 'Ankünfte werden aktualisiert';
 
   @override

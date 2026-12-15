@@ -100,6 +100,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _subscriptions.add(_nearby.stream.listen(_changed));
     final itinerary = widget.itineraryDepartures;
     if (itinerary != null) {
+      _authorizationRequired = itinerary.state.authorizationRequired;
       _subscriptions.add(itinerary.stream.listen(_changed));
     }
     _subscriptions.add(_notices.stream.listen(_changed));
@@ -222,9 +223,39 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           itinerary?.legIndex != index) {
         return;
       }
+      String? gtfsRejection;
       final gtfsApproach = geometry != null && index != null && planned != null
-          ? clipTrufiBolApproach(geometry, planned.legs[index])
+          ? clipTrufiBolApproach(
+              geometry,
+              planned.legs[index],
+              onRejected: (reason) => gtfsRejection = reason,
+            )
           : null;
+      double? approachLength(TrufiBolRouteApproach? value) {
+        if (value == null || widget.config.diagnostics == null) return null;
+        const distance = Distance();
+        var metres = 0.0;
+        for (final segment in value.segments) {
+          for (var i = 1; i < segment.length; i++) {
+            metres += distance(segment[i - 1], segment[i]);
+          }
+        }
+        return metres;
+      }
+
+      widget.config.reportDiagnostic({
+        'event': 'geometry',
+        'source': 'gtfs',
+        'accepted': gtfsApproach != null,
+        'approachAvailable': gtfsApproach != null,
+        'originalLength': approachLength(gtfsApproach),
+        'continuityValidated': gtfsApproach != null,
+        'reason': geometry == null
+            ? 'unavailable'
+            : gtfsApproach == null
+            ? gtfsRejection ?? 'missing_planned_leg'
+            : 'validated',
+      });
       _approach = gtfsApproach;
       if (widget.config.gpsTrackingEnabled &&
           index != null &&
@@ -252,10 +283,22 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                   LatLng(point.$2, point.$1),
               ],
             );
+            String? rejection;
             final approach = clipTrufiBolApproach(
               candidate,
               planned.legs[index],
+              onRejected: (reason) => rejection = reason,
             );
+            widget.config.reportDiagnostic({
+              'event': 'geometry',
+              'source': 'geojson',
+              'accepted': approach != null,
+              'approachAvailable': approach != null,
+              'originalLength': approachLength(approach),
+              'continuityValidated': approach != null,
+              'selected': approach != null && gtfsApproach == null,
+              'reason': approach == null ? rejection : 'validated',
+            });
             if (approach != null &&
                 gtfsApproach == null &&
                 mounted &&
@@ -265,9 +308,24 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                 itinerary?.legIndex == index) {
               _approach = approach;
             }
+          } else {
+            widget.config.reportDiagnostic({
+              'event': 'geometry',
+              'source': 'geojson',
+              'accepted': false,
+              'reason': candidates.isEmpty
+                  ? 'unavailable'
+                  : 'multiple_candidates',
+            });
           }
         } catch (_) {
           // Optional route context retains validated GTFS geometry.
+          widget.config.reportDiagnostic({
+            'event': 'geometry',
+            'source': 'geojson',
+            'accepted': false,
+            'reason': 'resolution_failed',
+          });
         }
       }
       if (!mounted ||
@@ -280,6 +338,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       if (_approach != null) {
         _approachProgress = TrufiBolApproachProgress(
           _approach!,
+          diagnostics: widget.config.diagnostics == null
+              ? null
+              : widget.config.reportDiagnostic,
           main: index != null && planned != null
               ? planned.legs[index].decodedPoints
               : const [],
@@ -348,6 +409,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   }
 
   void _select(TrufiBolVehicleSelection selection) {
+    if (_authorizationRequired) return;
     _nearby.setActive(false);
     _trackingSub?.cancel();
     _tracking?.close();
@@ -590,6 +652,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
               : widget.itineraryDepartures != null
               ? ItineraryArrivals(
                   cubit: widget.itineraryDepartures!,
+                  selectionEnabled: !_authorizationRequired,
                   onSelect: _select,
                 )
               : Column(
@@ -608,6 +671,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                       >(
                         bloc: _nearby,
                         builder: (context, state) => NearbyDeparturesPanel(
+                          clock: widget.config.clock,
+                          currentState: () => _nearby.state,
                           state: state,
                           variantLabels: _variantLabels,
                           onRefresh: _nearby.refresh,

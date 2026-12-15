@@ -13,6 +13,8 @@ class ItineraryDeparturesCubit extends TrufiBolPollingCubit<DepartureResponse> {
     : super(interval: config.pollingInterval, clock: config.clock);
 
   final HomeScreenTrufiBolConfig config;
+  @override
+  bool get refreshAtExpiry => true;
   Itinerary? itinerary;
   int? legIndex;
   LatLng? boardingPoint;

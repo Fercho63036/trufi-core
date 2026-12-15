@@ -43,9 +43,13 @@ class VehicleTrackingPanel extends StatelessWidget {
             ),
           ],
         ),
-        Text('${selection.line.lineType} · ${selection.vehicle.plate}'),
         Text(
-          vehicle.etaMin == 0
+          '${selection.line.lineType} · ${l10n.trufiBolPlate(selection.vehicle.plate)}',
+        ),
+        Text(
+          cubit.lastArrivalStale || cubit.missing
+              ? l10n.trufiBolUnavailable
+              : vehicle.etaMin == 0
               ? l10n.trufiBolArriving
               : l10n.trufiBolEta(vehicle.etaMin),
           style: Theme.of(context).textTheme.headlineSmall,
@@ -65,11 +69,13 @@ class VehicleTrackingPanel extends StatelessWidget {
           state: state,
           onRefresh: cubit.refresh,
           fetchedAt: cubit.lastSeenAt,
-          stale: cubit.lastArrivalStale || cubit.missing || state.error != null,
+          stale: false,
         ),
-        if (cubit.missing)
-          Semantics(liveRegion: true, child: Text(l10n.trufiBolMissing)),
-        if (vehicle.plate.endsWith('SIM')) Text(l10n.trufiBolSimulated),
+        if (cubit.config.gpsTrackingEnabled && cubit.gpsUnavailable)
+          Text(l10n.trufiBolLocationUnavailable),
+        if (vehicle.plate.endsWith('SIM') ||
+            (cubit.gpsPosition?.simulated ?? false))
+          Text(l10n.trufiBolSimulated),
         Wrap(
           spacing: 8,
           runSpacing: 8,

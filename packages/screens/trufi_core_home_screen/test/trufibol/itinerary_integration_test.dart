@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:trufi_core_base_widgets/trufi_core_base_widgets.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_departures_cubit.dart';
+import 'package:trufi_core_home_screen/src/trufibol/itinerary_arrivals.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_panel.dart';
 import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
@@ -131,6 +132,52 @@ class _IdentityWithoutGeometry implements TrufiBolItineraryResolver {
 }
 
 void main() {
+  testWidgets(
+    'global selection lock and itinerary invalidation block selection',
+    (tester) async {
+      final cubit = ItineraryDeparturesCubit(
+        itineraryConfig(itineraryRepository()),
+      );
+      cubit.setAvailable(true);
+      await cubit.select(itinerary());
+      var selections = 0;
+      Future<void> show(bool enabled) => tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates:
+              HomeScreenLocalizations.localizationsDelegates,
+          supportedLocales: HomeScreenLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ItineraryArrivals(
+              cubit: cubit,
+              selectionEnabled: enabled,
+              onSelect: (_) => selections++,
+            ),
+          ),
+        ),
+      );
+      await show(false);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Wait for this vehicle'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await show(true);
+      await tester.pumpAndSettle();
+      final button = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Wait for this vehicle'),
+      );
+      await cubit.select(null);
+      button.onPressed!();
+      expect(selections, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await cubit.close();
+    },
+  );
+
   testWidgets(
     'GPS clips the displayed approach and expiry restores it without extra requests',
     (tester) async {
@@ -497,7 +544,7 @@ void main() {
     await cubit.close();
   });
 
-  test('20 seconds after completion, pause and stale arrival timestamps', () {
+  test('refresh at expiry, pause and stale arrival timestamps', () {
     fakeAsync((time) {
       final repo = itineraryRepository();
       final pending = Completer<DataSnapshot<DepartureResponse>>();
@@ -520,7 +567,7 @@ void main() {
         ),
       );
       time.flushMicrotasks();
-      time.elapse(const Duration(seconds: 19));
+      time.elapse(const Duration(seconds: 14));
       expect(repo.calls, hasLength(1));
       time.elapse(const Duration(seconds: 1));
       time.flushMicrotasks();
@@ -705,7 +752,7 @@ void main() {
             moves.layers.any((l) => l.id == 'trufibol-route-approach'),
             isTrue,
           );
-          expect(repo.calls, hasLength(1));
+          expect(repo.calls, hasLength(2));
         }
         expect(
           moves.layers.any(
@@ -718,7 +765,7 @@ void main() {
         await tester.tap(find.text('Stop waiting'));
         await tester.pumpAndSettle();
         expect(find.byType(ItineraryDetailContent), findsOneWidget);
-        expect(repo.calls, hasLength(1));
+        expect(repo.calls, hasLength(withPrefix ? 2 : 1));
         expect(planner.state.selectedItinerary, same(value));
         expect(planner.state.selectedItinerary!.duration, duration);
         expect(planner.state.fromPlace, homeFrom);

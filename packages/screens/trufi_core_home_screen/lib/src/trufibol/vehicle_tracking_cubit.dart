@@ -43,6 +43,8 @@ class TrufiBolVehicleSelection {
 }
 
 class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
+  @override
+  bool get refreshAtExpiry => true;
   VehicleTrackingCubit(this.config, this.selection)
     : _source = null,
       lastArrival = selection.vehicle,

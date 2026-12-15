@@ -831,6 +831,10 @@
   "@trufiBolRefresh": {
     "description": "TrufiBol arrivals and transport notices."
   },
+  "trufiBolPlate": "Plate: {plate}",
+  "@trufiBolPlate": {"placeholders": {"plate": {"type": "String"}}},
+  "trufiBolLocationUnavailable": "Location temporarily unavailable",
+  "trufiBolUnavailable": "Arrival temporarily unavailable",
   "trufiBolLoading": "Updating arrivals",
   "@trufiBolLoading": {
     "description": "TrufiBol arrivals and transport notices."

@@ -1033,6 +1033,24 @@ abstract class HomeScreenLocalizations {
   /// **'Refresh'**
   String get trufiBolRefresh;
 
+  /// No description provided for @trufiBolPlate.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate: {plate}'**
+  String trufiBolPlate(String plate);
+
+  /// No description provided for @trufiBolLocationUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Location temporarily unavailable'**
+  String get trufiBolLocationUnavailable;
+
+  /// No description provided for @trufiBolUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival temporarily unavailable'**
+  String get trufiBolUnavailable;
+
   /// TrufiBol arrivals and transport notices.
   ///
   /// In en, this message translates to:

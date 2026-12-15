@@ -8,6 +8,8 @@ class NearbyDeparturesCubit extends TrufiBolPollingCubit<DepartureResponse> {
     : super(interval: config.pollingInterval, clock: config.clock);
 
   final HomeScreenTrufiBolConfig config;
+  @override
+  bool get refreshAtExpiry => true;
   double? _lat;
   double? _lon;
   @override

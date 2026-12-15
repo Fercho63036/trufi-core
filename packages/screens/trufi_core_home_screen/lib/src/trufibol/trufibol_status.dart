@@ -45,10 +45,11 @@ class TrufiBolStatus<T> extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (date != null)
+                  if (notices && date != null)
                     Text(l10n.trufiBolUpdated(trufiBolDate(context, date))),
-                  if ((stale ?? state.stale) ||
-                      (state.error != null && date != null))
+                  if (notices &&
+                      ((stale ?? state.stale) ||
+                          (state.error != null && date != null)))
                     Text(
                       notices ? l10n.trufiBolNoticesStale : l10n.trufiBolStale,
                     ),
@@ -70,6 +71,8 @@ class TrufiBolStatus<T> extends StatelessWidget {
                 ? l10n.trufiBolNoticesLoading
                 : l10n.trufiBolLoading,
           ),
+        if (!notices && (stale ?? state.stale) && message == null)
+          Text(state.loading ? l10n.trufiBolLoading : l10n.trufiBolUnavailable),
         if (message != null) Semantics(liveRegion: true, child: Text(message)),
       ],
     );

@@ -8,6 +8,37 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'fakes.dart';
 
 void main() {
+  test(
+    'arrivals refresh at expiry and wait for a slow response without duplicates',
+    () {
+      fakeAsync((time) {
+        DateTime now() => fixtureTime.add(time.elapsed);
+        final pending = Completer<DataSnapshot<DepartureResponse>>();
+        final repo = FakeTrufiBolRepository()..now = now;
+        repo.onDeparture = (_) => repo.calls.length == 1
+            ? Future.value(snapshot(departure(), at: now()))
+            : pending.future;
+        final cubit = NearbyDeparturesCubit(configFor(repo, clock: now));
+        cubit.setOrigin(0, 0);
+        cubit.setActive(true);
+        time.flushMicrotasks();
+        time.elapse(const Duration(seconds: 14));
+        expect(repo.calls, hasLength(1));
+        expect(cubit.state.stale, isFalse);
+        time.elapse(const Duration(seconds: 1));
+        time.flushMicrotasks();
+        expect(repo.calls, hasLength(2));
+        expect(cubit.state.loading, isTrue);
+        expect(cubit.state.stale, isTrue);
+        time.elapse(const Duration(seconds: 10));
+        expect(repo.calls, hasLength(2));
+        pending.complete(snapshot(departure(), at: now()));
+        time.flushMicrotasks();
+        expect(cubit.state.stale, isFalse);
+        cubit.close();
+      });
+    },
+  );
   test('validates UI settings and explicit notice filters', () {
     final repo = FakeTrufiBolRepository();
     expect(
@@ -62,32 +93,29 @@ void main() {
     },
   );
 
-  test(
-    'one-shot polling starts 20s AFTER completion; manual cannot overlap',
-    () {
-      fakeAsync((time) {
-        final repo = FakeTrufiBolRepository();
-        final pending = Completer<DataSnapshot<DepartureResponse>>();
-        repo.onDeparture = (_) => pending.future;
-        final cubit = NearbyDeparturesCubit(configFor(repo));
-        cubit.setOrigin(0, 0);
-        cubit.setActive(true);
-        time.flushMicrotasks();
-        cubit.refresh();
-        time.elapse(const Duration(minutes: 2));
-        expect(repo.calls, hasLength(1));
-        pending.complete(snapshot(departure()));
-        time.flushMicrotasks();
-        time.elapse(const Duration(seconds: 19));
-        expect(repo.calls, hasLength(1));
-        time.elapse(const Duration(seconds: 1));
-        time.flushMicrotasks();
-        expect(repo.calls, hasLength(2));
-        expect(repo.maxActive, 1);
-        cubit.close();
-      });
-    },
-  );
+  test('one-shot polling starts at expiry; manual cannot overlap', () {
+    fakeAsync((time) {
+      final repo = FakeTrufiBolRepository();
+      final pending = Completer<DataSnapshot<DepartureResponse>>();
+      repo.onDeparture = (_) => pending.future;
+      final cubit = NearbyDeparturesCubit(configFor(repo));
+      cubit.setOrigin(0, 0);
+      cubit.setActive(true);
+      time.flushMicrotasks();
+      cubit.refresh();
+      time.elapse(const Duration(minutes: 2));
+      expect(repo.calls, hasLength(1));
+      pending.complete(snapshot(departure()));
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 14));
+      expect(repo.calls, hasLength(1));
+      time.elapse(const Duration(seconds: 1));
+      time.flushMicrotasks();
+      expect(repo.calls, hasLength(2));
+      expect(repo.maxActive, 1);
+      cubit.close();
+    });
+  });
 
   test('pause/resume keeps pending attempt and waits 20s after completion', () {
     fakeAsync((time) {
@@ -166,6 +194,10 @@ void main() {
     fakeAsync((time) {
       DateTime now() => fixtureTime.add(time.elapsed);
       final repo = FakeTrufiBolRepository()..now = now;
+      final pending = Completer<DataSnapshot<DepartureResponse>>();
+      repo.onDeparture = (_) => repo.calls.length == 1
+          ? Future.value(snapshot(departure(), at: now()))
+          : pending.future;
       final cubit = NearbyDeparturesCubit(configFor(repo, clock: now));
       cubit.setOrigin(0, 0);
       cubit.setActive(true);
@@ -174,7 +206,7 @@ void main() {
       time.elapse(const Duration(seconds: 15));
       time.flushMicrotasks();
       expect(cubit.state.stale, isTrue);
-      expect(repo.calls, hasLength(1));
+      expect(repo.calls, hasLength(2));
       cubit.close();
     });
   });

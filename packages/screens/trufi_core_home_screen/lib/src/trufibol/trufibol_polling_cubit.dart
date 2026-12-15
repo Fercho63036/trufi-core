@@ -20,6 +20,9 @@ class TrufiBolLoadState<T> {
   final bool attempted;
   bool get authorizationRequired =>
       error?.kind == TrufiBolErrorKind.unauthorized;
+  bool get permitsSelection =>
+      error == null ||
+      (error!.allowsStale && error!.kind != TrufiBolErrorKind.invalidResponse);
 }
 
 /// One-shot UI scheduling, not transport retry/backoff. All reads go through
@@ -38,6 +41,9 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
   DateTime? _nextPollAt;
 
   bool get ready => true;
+
+  /// Arrivals can refresh at expiry; other resources retain their interval.
+  bool get refreshAtExpiry => false;
   bool get active => _active;
   Future<DataSnapshot<T>> read({required bool refresh});
 
@@ -139,6 +145,14 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
       // reset or close invalidates that reply and its polling deadline.
       if (!isClosed && generation == _generation) {
         _nextPollAt = clock().add(interval);
+        final snapshot = state.snapshot;
+        if (refreshAtExpiry &&
+            state.error == null &&
+            snapshot != null &&
+            snapshot.expiresAt.isAfter(clock()) &&
+            snapshot.expiresAt.isBefore(_nextPollAt!)) {
+          _nextPollAt = snapshot.expiresAt;
+        }
       }
       if (!isClosed && _active) {
         if (generation != _generation) {

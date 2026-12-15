@@ -3,8 +3,8 @@ import 'trufibol_geometry.dart';
 import 'itinerary_identity.dart';
 
 /// Optional presentation configuration. The host owns [repository] and its
-/// client; HomeScreen never disposes either. Use the same clock and interval as
-/// the data client's TrufiBolConfig when supplying custom values.
+/// client; HomeScreen never disposes either. Use the data client's clock when
+/// supplying a custom clock.
 class HomeScreenTrufiBolConfig {
   HomeScreenTrufiBolConfig({
     required this.repository,
@@ -15,6 +15,7 @@ class HomeScreenTrufiBolConfig {
     this.notices,
     this.geometryResolver,
     this.itineraryResolver,
+    this.diagnostics,
     TrufiBolClock? clock,
   }) : clock = clock ?? DateTime.now {
     if (radius < 50 ||
@@ -40,9 +41,23 @@ class HomeScreenTrufiBolConfig {
   final bool departuresEnabled;
   final bool gpsTrackingEnabled;
   final int radius;
+  /// Maximum normal wait after an arrivals attempt: a fresh snapshot can cause
+  /// an earlier refresh at expiry. Failures retain this delay and Retry-After.
   final Duration pollingInterval;
   final TrufiBolNoticesConfig? notices;
   final TrufiBolClock clock;
+
+  /// Opt-in local diagnostics. Events can contain GPS coordinates; the host
+  /// controls their handling and must enable the callback explicitly.
+  final void Function(Map<String, Object?> event)? diagnostics;
+
+  void reportDiagnostic(Map<String, Object?> event) {
+    try {
+      diagnostics?.call(Map.unmodifiable(event));
+    } catch (_) {
+      // Diagnostics must never affect the passenger session.
+    }
+  }
 }
 
 /// Presence enables notices independently of arrivals. At least one explicit

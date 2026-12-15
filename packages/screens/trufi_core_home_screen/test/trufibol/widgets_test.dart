@@ -110,6 +110,124 @@ Future<void> removePanel(WidgetTester tester) async {
 void main() {
   installHomeTestDefaults();
 
+  testWidgets('nearby tap rechecks current snapshot and authorization', (
+    tester,
+  ) async {
+    final data = snapshot(departure());
+    var current = TrufiBolLoadState(snapshot: data);
+    var selections = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: HomeScreenLocalizations.localizationsDelegates,
+        supportedLocales: HomeScreenLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NearbyDeparturesPanel(
+              state: current,
+              currentState: () => current,
+              onRefresh: () {},
+              onSelect: (_) => selections++,
+              clock: () => fixtureTime,
+            ),
+          ),
+        ),
+      ),
+    );
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Wait for this vehicle'),
+    );
+    current = TrufiBolLoadState(
+      snapshot: data,
+      error: const TrufiBolException(TrufiBolErrorKind.unauthorized),
+    );
+    button.onPressed!();
+    current = TrufiBolLoadState(snapshot: snapshot(departure()));
+    button.onPressed!();
+    current = const TrufiBolLoadState();
+    button.onPressed!();
+    expect(selections, 0);
+  });
+
+  test('selection permits only trusted transient failures', () {
+    for (final kind in [
+      TrufiBolErrorKind.network,
+      TrufiBolErrorKind.timeout,
+      TrufiBolErrorKind.server,
+      TrufiBolErrorKind.rateLimited,
+    ]) {
+      expect(
+        TrufiBolLoadState(error: TrufiBolException(kind)).permitsSelection,
+        isTrue,
+      );
+    }
+    for (final kind in [
+      TrufiBolErrorKind.unauthorized,
+      TrufiBolErrorKind.invalidResponse,
+      TrufiBolErrorKind.invalidRequest,
+      TrufiBolErrorKind.notFound,
+      TrufiBolErrorKind.disposed,
+    ]) {
+      expect(
+        TrufiBolLoadState(
+          error: TrufiBolException(kind),
+          loading: true,
+        ).permitsSelection,
+        isFalse,
+      );
+      expect(
+        TrufiBolLoadState(error: TrufiBolException(kind)).permitsSelection,
+        isFalse,
+      );
+    }
+  });
+
+  testWidgets(
+    'fresh arrivals remain selectable while refreshing; expiry hides ETA',
+    (tester) async {
+      final data = snapshot(departure());
+      var now = fixtureTime;
+      var selections = 0;
+      Future<void> show(bool stale) => tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates:
+              HomeScreenLocalizations.localizationsDelegates,
+          supportedLocales: HomeScreenLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: NearbyDeparturesPanel(
+                state: TrufiBolLoadState(
+                  snapshot: data,
+                  loading: true,
+                  stale: stale,
+                ),
+                onRefresh: () {},
+                onSelect: (_) => selections++,
+                clock: () => now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await show(false);
+      expect(find.text('Plate: 9120SIM'), findsOneWidget);
+      expect(find.textContaining('Last checked'), findsNothing);
+      expect(find.text('Last available estimate'), findsNothing);
+      await tester.tap(find.text('Wait for this vehicle'));
+      expect(selections, 1);
+      now = fixtureTime.add(const Duration(seconds: 15));
+      await show(true);
+      expect(find.text('Arrival temporarily unavailable'), findsWidgets);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Wait for this vehicle'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
   testWidgets('map removes expired GPS marker while HTTP remains pending', (
     tester,
   ) async {
@@ -278,7 +396,7 @@ void main() {
         find.textContaining('We could not update arrivals.'),
         findsOneWidget,
       );
-      expect(find.textContaining('Last available estimate'), findsOneWidget);
+      expect(find.textContaining('Last available estimate'), findsNothing);
       await removePanel(tester);
     },
   );
@@ -329,10 +447,10 @@ void main() {
     await tester.ensureVisible(find.text('Wait for this vehicle'));
     await tester.tap(find.text('Wait for this vehicle'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('No new information.'), findsOneWidget);
-    expect(find.text('Arriving (estimated)'), findsOneWidget);
+    expect(find.text('Arrival temporarily unavailable'), findsOneWidget);
+    expect(find.text('Arriving (estimated)'), findsNothing);
     expect(find.textContaining('OTHER1'), findsNothing);
-    expect(find.text('Last available estimate'), findsOneWidget);
+    expect(find.text('Last available estimate'), findsNothing);
     await removePanel(tester);
   });
 
@@ -435,7 +553,7 @@ void main() {
       );
       await tester.tap(find.widgetWithText(ChoiceChip, 'Upcoming arrivals'));
       await tester.pumpAndSettle();
-      expect(find.text('MiniBus · 9120SIM'), findsOneWidget);
+      expect(find.text('MiniBus · Plate: 9120SIM'), findsOneWidget);
       expect(repo.calls.last.lat, -17.391);
       expect(repo.calls.last.osm, 10692381);
       expect(repo.calls.last.radius, isNull);

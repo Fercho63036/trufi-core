@@ -15,11 +15,15 @@ class NearbyDeparturesPanel extends StatelessWidget {
     required this.onRefresh,
     required this.onSelect,
     this.variantLabels = const {},
+    this.clock,
+    this.currentState,
   });
   final TrufiBolLoadState<DepartureResponse> state;
   final VoidCallback onRefresh;
   final ValueChanged<TrufiBolVehicleSelection> onSelect;
   final Map<int, String> variantLabels;
+  final TrufiBolClock? clock;
+  final TrufiBolLoadState<DepartureResponse> Function()? currentState;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +57,16 @@ class NearbyDeparturesPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TrufiBolStatus(state: state, onRefresh: onRefresh),
+        TrufiBolStatus(
+          state: state,
+          onRefresh: onRefresh,
+          stale:
+              groups.values.any(
+                (lines) => lines.any((line) => line.next.isNotEmpty),
+              )
+              ? false
+              : null,
+        ),
         if (snapshot != null &&
             snapshot.data.lines.every((l) => l.next.isEmpty))
           Text(l10n.trufiBolEmpty),
@@ -104,15 +117,32 @@ class NearbyDeparturesPanel extends StatelessWidget {
                       VehicleArrivalCard(
                         line: line,
                         vehicle: vehicle,
-                        enabled: !state.authorizationRequired,
-                        onSelect: () => onSelect(
-                          TrufiBolVehicleSelection(
-                            line: line,
-                            vehicle: vehicle,
-                            source: snapshot!,
-                            useOriginReference: !hasTrufiBolBoardingPoint(line),
-                          ),
-                        ),
+                        enabled:
+                            !state.stale &&
+                            state.permitsSelection &&
+                            !snapshot!.isStaleAt((clock ?? DateTime.now)()),
+                        etaAvailable:
+                            !state.stale &&
+                            !snapshot!.isStaleAt((clock ?? DateTime.now)()),
+                        onSelect: () {
+                          final current = currentState?.call() ?? state;
+                          if (!current.permitsSelection ||
+                              current.stale ||
+                              !identical(current.snapshot, snapshot) ||
+                              snapshot!.isStaleAt((clock ?? DateTime.now)())) {
+                            return;
+                          }
+                          onSelect(
+                            TrufiBolVehicleSelection(
+                              line: line,
+                              vehicle: vehicle,
+                              source: snapshot,
+                              useOriginReference: !hasTrufiBolBoardingPoint(
+                                line,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ],
@@ -132,12 +162,14 @@ class VehicleArrivalCard extends StatelessWidget {
     required this.onSelect,
     this.enabled = true,
     this.plannedBoarding = false,
+    this.etaAvailable = true,
   });
   final DepartureLine line;
   final VehicleArrival vehicle;
   final VoidCallback onSelect;
   final bool enabled;
   final bool plannedBoarding;
+  final bool etaAvailable;
 
   @override
   Widget build(BuildContext context) {
@@ -148,12 +180,14 @@ class VehicleArrivalCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            vehicle.etaMin == 0
+            !etaAvailable
+                ? l10n.trufiBolUnavailable
+                : vehicle.etaMin == 0
                 ? l10n.trufiBolArriving
                 : l10n.trufiBolEta(vehicle.etaMin),
             style: Theme.of(context).textTheme.titleLarge,
           ),
-          Text(vehicle.plate),
+          Text(l10n.trufiBolPlate(vehicle.plate)),
           if (vehicle.plate.endsWith('SIM')) Text(l10n.trufiBolSimulated),
           FilledButton.tonal(
             onPressed: enabled ? onSelect : null,

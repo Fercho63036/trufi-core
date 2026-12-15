@@ -32,6 +32,16 @@ TrufiBolRouteApproach? clip(List<LatLng> shape, List<LatLng> planned) =>
     );
 
 void main() {
+  test('reports a typed reason for rejected geometry', () {
+    String? reason;
+    final result = clipTrufiBolApproach(
+      TrufiBolRouteGeometry(points: [p(0)]),
+      leg([p(100), p(200)]),
+      onRejected: (value) => reason = value,
+    );
+    expect(result, isNull);
+    expect(reason, 'invalid_coordinates_or_geometry');
+  });
   test(
     'clips inside edges, keeps original geometry and omits main and tail',
     () {

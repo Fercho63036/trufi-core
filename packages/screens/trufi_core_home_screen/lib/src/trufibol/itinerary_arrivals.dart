@@ -17,10 +17,12 @@ class ItineraryArrivals extends StatelessWidget {
     required this.cubit,
     this.onOpen,
     this.onSelect,
+    this.selectionEnabled = true,
   });
   final ItineraryDeparturesCubit cubit;
   final VoidCallback? onOpen;
   final ValueChanged<TrufiBolVehicleSelection>? onSelect;
+  final bool selectionEnabled;
 
   @override
   Widget build(
@@ -46,13 +48,17 @@ class ItineraryArrivals extends StatelessWidget {
           ),
           if (onSelect == null && vehicles.isNotEmpty)
             Text(
-              '${vehicles.first.$2.plate} · ${l10n.trufiBolEta(vehicles.first.$2.etaMin)}',
+              '${l10n.trufiBolPlate(vehicles.first.$2.plate)} · ${state.stale || snapshot!.isStaleAt(cubit.config.clock()) ? l10n.trufiBolUnavailable : l10n.trufiBolEta(vehicles.first.$2.etaMin)}',
             ),
           if (onSelect == null &&
               vehicles.isNotEmpty &&
               vehicles.first.$2.plate.endsWith('SIM'))
             Text(l10n.trufiBolSimulated),
-          TrufiBolStatus(state: state, onRefresh: cubit.refresh),
+          TrufiBolStatus(
+            state: state,
+            onRefresh: cubit.refresh,
+            stale: vehicles.isEmpty ? null : false,
+          ),
           if (snapshot != null && vehicles.isEmpty && !state.loading)
             Text(l10n.trufiBolEmpty),
           if (onOpen != null)
@@ -86,19 +92,31 @@ class ItineraryArrivals extends StatelessWidget {
                         vehicle: vehicle,
                         plannedBoarding: true,
                         enabled:
-                            !state.loading &&
+                            selectionEnabled &&
                             !state.stale &&
-                            state.error == null &&
+                            state.permitsSelection &&
                             !snapshot.isStaleAt(cubit.config.clock()),
-                        onSelect: () => onSelect!(
-                          TrufiBolVehicleSelection(
-                            line: line,
-                            vehicle: vehicle,
-                            source: snapshot,
-                            useOriginReference: false,
-                            plannedBoardingPoint: cubit.boardingPoint,
-                          ),
-                        ),
+                        etaAvailable:
+                            !state.stale &&
+                            !snapshot.isStaleAt(cubit.config.clock()),
+                        onSelect: () {
+                          if (!selectionEnabled ||
+                              !cubit.ready ||
+                              snapshot.isStaleAt(cubit.config.clock()) ||
+                              !cubit.state.permitsSelection ||
+                              !identical(cubit.state.snapshot, snapshot)) {
+                            return;
+                          }
+                          onSelect!(
+                            TrufiBolVehicleSelection(
+                              line: line,
+                              vehicle: vehicle,
+                              source: snapshot,
+                              useOriginReference: false,
+                              plannedBoardingPoint: cubit.boardingPoint,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

@@ -7,10 +7,20 @@ import 'trufibol_route_approach.dart';
 
 /// Session-local display state. The validated input is never modified.
 class TrufiBolApproachProgress {
-  TrufiBolApproachProgress(this.original, {List<LatLng> main = const []})
-    : _main = List.unmodifiable(main);
+  TrufiBolApproachProgress(
+    this.original, {
+    List<LatLng> main = const [],
+    this.diagnostics,
+  }) : _main = List.unmodifiable(main);
 
   final TrufiBolRouteApproach original;
+  final void Function(Map<String, Object?> event)? diagnostics;
+  void _report(Map<String, Object?> event) {
+    try {
+      diagnostics?.call(Map.unmodifiable(event));
+    } catch (_) {}
+  }
+
   final List<LatLng> _main;
   DateTime? _timestamp;
   double? _progress;
@@ -22,12 +32,16 @@ class TrufiBolApproachProgress {
 
   TrufiBolRouteApproach? display(TrufiBolVehiclePosition? gps) {
     if (gps == null) {
+      if (_reliable) {
+        _report({'event': 'restored', 'reason': 'gps_unavailable'});
+      }
       _reliable = false;
       _pendingBack = null;
       _arrivalCount = 0;
       return original;
     }
     if (_timestamp != null && !gps.timestamp.isAfter(_timestamp!)) {
+      _report({'event': 'discarded', 'reason': 'timestamp_not_new'});
       return _reliable ? (_hidden ? null : _display ?? original) : original;
     }
     _timestamp = gps.timestamp;
@@ -152,6 +166,12 @@ class TrufiBolApproachProgress {
     if (arrived && _progress != null && _progress! >= total - 30) {
       _arrivalCount++;
       if (_arrivalCount >= 2) {
+        _report({
+          'event': 'arrival_confirmed',
+          'timestamp': gps.timestamp.toUtc().toIso8601String(),
+          'originalLength': total,
+          'remainingLength': 0.0,
+        });
         _reliable = true;
         _hidden = true;
         return null;
@@ -160,20 +180,34 @@ class TrufiBolApproachProgress {
       _arrivalCount = 0;
     }
     if (selected == null) {
+      _report({
+        'event': 'restored',
+        'reason': ambiguous ? 'ambiguous_projection' : 'off_route',
+        'timestamp': gps.timestamp.toUtc().toIso8601String(),
+        'latitude': gps.lat,
+        'longitude': gps.lon,
+        'originalLength': total,
+      });
       _reliable = false;
       _pendingBack = null;
       return original;
     }
     var progress = selected.offset;
     final previous = _progress;
+    var decision = arrived && _arrivalCount > 0
+        ? 'arrival_pending'
+        : 'progress';
     if (previous != null && progress < previous) {
       if (previous - progress <= 15) {
+        decision = 'backward_discarded';
         progress = previous;
         _pendingBack = null;
       } else if (_pendingBack != null &&
           (progress - _pendingBack!).abs() <= 15) {
+        decision = 'backward_confirmed';
         _pendingBack = null;
       } else {
+        decision = 'backward_pending';
         _pendingBack = progress;
         progress = previous;
       }
@@ -181,6 +215,28 @@ class TrufiBolApproachProgress {
       _pendingBack = null;
     }
     _progress = progress;
+    final projectionEdge = edges.firstWhere(
+      (edge) => selected!.offset <= edge.start + edge.length,
+      orElse: () => edges.last,
+    );
+    final fraction =
+        ((selected.offset - projectionEdge.start) / projectionEdge.length)
+            .clamp(0.0, 1.0);
+    final projected =
+        projectionEdge.a + (projectionEdge.b - projectionEdge.a) * fraction;
+    _report({
+      'event': decision,
+      'timestamp': gps.timestamp.toUtc().toIso8601String(),
+      'latitude': gps.lat,
+      'longitude': gps.lon,
+      'projectedLatitude': origin.latitude + projected.y / 111195,
+      'projectedLongitude': origin.longitude + projected.x / (scale * 111195),
+      'distance': selected.distance,
+      'segment': projectionEdge.segment,
+      'progress': progress,
+      'originalLength': total,
+      'remainingLength': total - progress,
+    });
     _reliable = true;
     _hidden = false;
     final remaining = <List<LatLng>>[];

@@ -19,10 +19,20 @@ class TrufiBolRouteApproach {
 /// deliberately omit optional context rather than blocking the waiting panel.
 TrufiBolRouteApproach? clipTrufiBolApproach(
   TrufiBolRouteGeometry geometry,
-  Leg leg,
-) {
+  Leg leg, {
+  void Function(String reason)? onRejected,
+}) {
+  TrufiBolRouteApproach? reject(String reason) {
+    try {
+      onRejected?.call(reason);
+    } catch (_) {}
+    return null;
+  }
+
   final from = leg.fromPlace, to = leg.toPlace;
-  if (!leg.transitLeg || from == null || to == null) return null;
+  if (!leg.transitLeg || from == null || to == null) {
+    return reject('invalid_leg');
+  }
   final boarding = LatLng(from.lat, from.lon);
   final alighting = LatLng(to.lat, to.lon);
   final route = geometry.points, planned = leg.decodedPoints;
@@ -34,7 +44,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   if (route.length < 2 ||
       planned.length < 2 ||
       ![...route, ...planned, boarding, alighting].every(valid)) {
-    return null;
+    return reject('invalid_coordinates_or_geometry');
   }
   final projection = _Projection(boarding);
   final shape = route.map(projection.project).toList();
@@ -42,7 +52,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   final end = projection.project(alighting);
   const origin = math.Point<double>(0, 0);
   if (main.first.distanceTo(origin) > 15 || main.last.distanceTo(end) > 15) {
-    return null;
+    return reject('planned_endpoints_mismatch');
   }
   final lengths = <double>[0];
   for (var i = 1; i < shape.length; i++) {
@@ -77,7 +87,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
 
   final starts = candidates(origin), ends = candidates(end);
   if (starts.isEmpty || ends.isEmpty || starts.length * ends.length > 64) {
-    return null;
+    return reject('boarding_or_alighting_ambiguous');
   }
   List<math.Point<double>> slice(double start, double stop) {
     math.Point<double> at(double offset) {
@@ -102,7 +112,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   }
 
   final sampledMain = _sample(main, 10);
-  if (sampledMain == null) return null;
+  if (sampledMain == null) return reject('sampling_limit');
   double? uniqueStart;
   var matches = 0;
   var budget = 2000000;
@@ -110,25 +120,29 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
     for (final stop in ends) {
       if (stop - start <= 1) continue;
       final sampled = _sample(slice(start, stop), 10);
-      if (sampled == null) return null;
+      if (sampled == null) return reject('sampling_limit');
       budget -= sampled.length * sampledMain.length;
-      if (budget < 0) return null;
+      if (budget < 0) return reject('validation_work_limit');
       if (_orderedMatch(sampled, sampledMain)) {
         uniqueStart = start;
-        if (++matches > 1) return null;
+        if (++matches > 1) return reject('multiple_ordered_matches');
       }
     }
   }
-  if (matches != 1 || uniqueStart == null || uniqueStart <= 0) return null;
+  if (matches != 1 || uniqueStart == null || uniqueStart <= 0) {
+    return reject('no_unique_approach');
+  }
   final prefix = _sample(slice(0, uniqueStart), 5);
-  if (prefix == null || prefix.length * main.length > 2000000) return null;
+  if (prefix == null || prefix.length * main.length > 2000000) {
+    return reject('validation_work_limit');
+  }
   // GTFS, stop coordinates and the planner may differ by a few metres. Use
   // the same tolerance as the ordered match, retaining the projected GTFS
   // endpoint rather than snapping it or inventing a connector to the leg.
   const junctionTolerance = 15.0;
   if (prefix.last.distanceTo(origin) > junctionTolerance ||
       prefix.last.distanceTo(main.first) > junctionTolerance) {
-    return null;
+    return reject('junction_discontinuous');
   }
   // Only the final visit to the boarding neighbourhood may enter the exclusion
   // corridor. Keep the boundary cell too, so resampling cannot leave a gap.
@@ -147,7 +161,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
         main[j],
         origin,
       )) {
-        return null;
+        return reject('crosses_planned_route');
       }
     }
   }
@@ -184,7 +198,7 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   }
   if (current.isNotEmpty) segments.add(current);
   return segments.isEmpty
-      ? null
+      ? reject('empty_approach')
       : TrufiBolRouteApproach(segments, leg.routeColor);
 }
 

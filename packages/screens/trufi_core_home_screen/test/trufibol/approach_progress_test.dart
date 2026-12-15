@@ -18,6 +18,64 @@ TrufiBolVehiclePosition gps(double x, int second, [double y = 0]) =>
 double x(LatLng p) => p.longitude * 111195;
 
 void main() {
+  test('diagnostics describe ambiguous projection, reversal and arrival', () {
+    final events = <Map<String, Object?>>[];
+    final crossing = TrufiBolRouteApproach([
+      [p(-100), p(100), p(100, 10), p(-100, 10)],
+    ], '');
+    TrufiBolApproachProgress(
+      crossing,
+      diagnostics: events.add,
+    ).display(gps(0, 1, 5));
+    expect(events.last['reason'], 'ambiguous_projection');
+    events.clear();
+    final original = TrufiBolRouteApproach([
+      [p(0), p(200)],
+    ], '');
+    final progress = TrufiBolApproachProgress(
+      original,
+      diagnostics: events.add,
+    );
+    progress.display(gps(100, 1));
+    progress.display(gps(50, 2));
+    progress.display(gps(48, 3));
+    expect(
+      events.map((e) => e['event']),
+      containsAllInOrder([
+        'progress',
+        'backward_pending',
+        'backward_confirmed',
+      ]),
+    );
+    progress.display(gps(185, 4));
+    progress.display(gps(200, 5));
+    progress.display(gps(200, 6));
+    expect(
+      events.map((e) => e['event']),
+      containsAllInOrder(['arrival_pending', 'arrival_confirmed']),
+    );
+  });
+  test(
+    'opt-in diagnostics report projection and restoration without credentials',
+    () {
+      final events = <Map<String, Object?>>[];
+      final original = TrufiBolRouteApproach([
+        [p(0), p(100)],
+      ], '');
+      final progress = TrufiBolApproachProgress(
+        original,
+        diagnostics: events.add,
+      );
+      progress.display(gps(40, 1, 3));
+      progress.display(null);
+      expect(events.first['event'], 'progress');
+      expect(events.first['distance'], closeTo(3, .01));
+      expect(events.first['originalLength'], closeTo(100, .01));
+      expect(events.first['remainingLength'], closeTo(60, .01));
+      expect(events.last['reason'], 'gps_unavailable');
+      expect(events.toString(), isNot(contains('credential')));
+    },
+  );
   test('projects onto curved edges, advances and retains the exact end', () {
     final original = TrufiBolRouteApproach([
       [p(0), p(100), p(100, 100)],
