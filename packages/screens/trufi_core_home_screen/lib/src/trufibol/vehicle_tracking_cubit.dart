@@ -66,6 +66,98 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   StreamSubscription<TrufiBolLoadState<DepartureResponse>>? _sourceSubscription;
   Timer? _observationExpiry;
   bool _observing = false;
+  Timer? _gpsTimer;
+  Timer? _gpsExpiry;
+  bool _gpsActive = false;
+  bool _gpsBusy = false;
+  int _gpsGeneration = 0;
+  TrufiBolVehiclePosition? gpsPosition;
+  TrufiBolException? gpsError;
+  DateTime? gpsReceivedAt;
+  bool get gpsUnavailable =>
+      gpsPosition == null || !gpsPosition!.freshAt(clock());
+
+  void _setGpsActive(bool value) {
+    if (!config.gpsTrackingEnabled || isClosed || _gpsActive == value) return;
+    _gpsActive = value;
+    _gpsTimer?.cancel();
+    _gpsExpiry?.cancel();
+    if (value) _scheduleGps(Duration.zero);
+  }
+
+  void _scheduleGps(Duration delay) {
+    _gpsTimer?.cancel();
+    if (_gpsActive && !isClosed) {
+      _gpsTimer = Timer(delay, () => unawaited(_refreshGps()));
+    }
+  }
+
+  Future<void> _refreshGps() async {
+    if (!_gpsActive || _gpsBusy || isClosed) return;
+    _gpsBusy = true;
+    final generation = _gpsGeneration;
+    try {
+      final snapshot = await config.repository.getVehiclePositions(
+        osm: selection.line.osm,
+        refresh: true,
+      );
+      if (!_gpsActive || isClosed || generation != _gpsGeneration) return;
+      gpsError = snapshot.refreshError;
+      final direction = switch (selection.line.direction) {
+        'outbound' => 0,
+        'return' => 1,
+        _ => -1,
+      };
+      final plate = normalizeTrufiBolPlate(selection.vehicle.plate);
+      final matches = snapshot.data.vehicles
+          .where(
+            (v) =>
+                v.osmRouteId == selection.line.osm &&
+                v.directionId == direction &&
+                v.plate == plate &&
+                v.freshAt(clock()),
+          )
+          .toList();
+      if (matches.isNotEmpty) {
+        matches.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        final newest = matches.first;
+        if (gpsPosition == null ||
+            newest.timestamp.isAfter(gpsPosition!.timestamp)) {
+          gpsPosition = newest;
+          gpsReceivedAt = clock();
+        }
+      }
+      _publishGps();
+    } on TrufiBolException catch (error) {
+      if (_gpsActive && !isClosed && generation == _gpsGeneration) {
+        gpsError = error;
+        _publishGps();
+      }
+    } finally {
+      _gpsBusy = false;
+      if (_gpsActive && !isClosed && generation == _gpsGeneration) {
+        final retry = gpsError?.retryAt?.difference(clock());
+        _scheduleGps(
+          retry != null && retry > const Duration(seconds: 20)
+              ? retry
+              : const Duration(seconds: 20),
+        );
+      }
+    }
+  }
+
+  void _publishGps() {
+    _gpsExpiry?.cancel();
+    if (!isClosed) emit(state);
+    final position = gpsPosition;
+    if (position != null && _gpsActive && position.freshAt(clock())) {
+      final remaining = const Duration(seconds: 90) - position.ageAt(clock());
+      _gpsExpiry = Timer(
+        remaining + const Duration(milliseconds: 1),
+        _publishGps,
+      );
+    }
+  }
 
   @override
   bool get active => _source == null ? super.active : _observing;
@@ -74,11 +166,13 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   void setActive(bool value) {
     final source = _source;
     if (source == null) {
+      _setGpsActive(value);
       super.setActive(value);
       return;
     }
     if (isClosed || _observing == value) return;
     _observing = value;
+    _setGpsActive(value);
     _sourceSubscription?.cancel();
     _observationExpiry?.cancel();
     if (value) {
@@ -174,6 +268,10 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   @override
   Future<void> close() {
     _observing = false;
+    _gpsActive = false;
+    _gpsGeneration++;
+    _gpsTimer?.cancel();
+    _gpsExpiry?.cancel();
     _observationExpiry?.cancel();
     final cancelled = _sourceSubscription?.cancel();
     return super.close().then((_) async => await cancelled);

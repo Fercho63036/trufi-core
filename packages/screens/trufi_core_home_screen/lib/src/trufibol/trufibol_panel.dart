@@ -18,6 +18,7 @@ import 'nearby_departures_panel.dart';
 import 'notices_cubit.dart';
 import 'notices_panel.dart';
 import 'trufibol_layers.dart';
+import 'trufibol_geometry.dart';
 import 'trufibol_route_approach.dart';
 import 'trufibol_polling_cubit.dart';
 import 'vehicle_tracking_cubit.dart';
@@ -213,9 +214,52 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           itinerary?.legIndex != index) {
         return;
       }
-      _approach = geometry != null && index != null && planned != null
+      final gtfsApproach = geometry != null && index != null && planned != null
           ? clipTrufiBolApproach(geometry, planned.legs[index])
           : null;
+      _approach = gtfsApproach;
+      if (widget.config.gpsTrackingEnabled &&
+          index != null &&
+          planned != null) {
+        try {
+          final response = await widget.config.repository.getRouteGeometries(
+            osm: selection.line.osm,
+          );
+          final direction = switch (selection.line.direction) {
+            'outbound' => 0,
+            'return' => 1,
+            _ => -1,
+          };
+          final candidates = response.data.routes
+              .where(
+                (r) =>
+                    r.osmRouteId == selection.line.osm &&
+                    r.directionId == direction,
+              )
+              .toList();
+          if (candidates.length == 1) {
+            final candidate = TrufiBolRouteGeometry(
+              points: [
+                for (final point in candidates.single.points)
+                  LatLng(point.$2, point.$1),
+              ],
+            );
+            final approach = clipTrufiBolApproach(
+              candidate,
+              planned.legs[index],
+            );
+            if (approach != null &&
+                gtfsApproach != null &&
+                mounted &&
+                generation == _geometryGeneration &&
+                identical(_tracking?.selection, selection)) {
+              _approach = approach;
+            }
+          }
+        } catch (_) {
+          // Optional route context retains validated GTFS geometry.
+        }
+      }
       _publishLayers();
     } catch (_) {
       // An optional host resolver cannot break the waiting session.
@@ -330,6 +374,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                           const [],
                 selection: _showNotices ? null : _tracking?.selection,
                 approach: _showNotices ? null : _approach,
+                gpsPosition: _showNotices || (_tracking?.gpsUnavailable ?? true)
+                    ? null
+                    : _tracking?.gpsPosition,
                 notices: _showNotices
                     ? _notices.state.snapshot?.data.notices ?? const []
                     : const [],

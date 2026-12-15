@@ -147,3 +147,16 @@ flutter analyze --no-pub
 
 All package tests use mocked HTTP. They do not validate production authorization,
 CORS, web enablement, devices, GPS, UI or phase 2 lifecycle behavior.
+
+## GPS GeoJSON (opt-in presentation)
+
+The repository now exposes `getVehiclePositions({required int osm, bool refresh = false})`
+returning `DataSnapshot<TrufiBolGpsSnapshot>` and
+`getRouteGeometries({required int osm, bool refresh = false})` returning
+`DataSnapshot<TrufiBolRouteGeometries>`. Both use the injected API client and
+Consulta `tt_` key. GPS reads `/v1/vehicles.geojson?osm=...` and route context
+reads `/v1/routes.geojson?osm=...`. Vehicle readings have a 10-second minimum
+query interval; route geometry uses an in-memory one-hour cache. Coordinate
+pairs in GeoJSON are longitude, latitude. `TrufiBolVehiclePosition.ageAt(now)`
+and `freshAt(now)` recalculate freshness; positions older than 90 seconds must
+not be presented as live. The repository retains the old CSV route catalog.

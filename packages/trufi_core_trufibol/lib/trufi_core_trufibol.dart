@@ -3,6 +3,7 @@ library;
 
 export 'src/models/boarding_point.dart';
 export 'src/models/data_snapshot.dart';
+export 'src/models/gps_geojson.dart';
 export 'src/models/departure_line.dart';
 export 'src/models/departure_origin.dart';
 export 'src/models/departure_response.dart';

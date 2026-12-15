@@ -1,4 +1,5 @@
 import '../models/data_snapshot.dart';
+import '../models/gps_geojson.dart';
 import '../models/departure_response.dart';
 import '../models/notices_response.dart';
 import '../models/trufibol_route.dart';
@@ -10,6 +11,16 @@ abstract interface class TrufiBolRepository {
     int? radius,
     int? osm,
     int? lineId,
+    bool refresh = false,
+  });
+
+  Future<DataSnapshot<TrufiBolGpsSnapshot>> getVehiclePositions({
+    required int osm,
+    bool refresh = false,
+  });
+
+  Future<DataSnapshot<TrufiBolRouteGeometries>> getRouteGeometries({
+    required int osm,
     bool refresh = false,
   });
 

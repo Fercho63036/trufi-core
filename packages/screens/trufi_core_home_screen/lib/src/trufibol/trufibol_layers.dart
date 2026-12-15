@@ -15,6 +15,7 @@ List<TrufiLayer> buildTrufiBolLayers({
   List<DepartureLine> lines = const [],
   TrufiBolVehicleSelection? selection,
   TrufiBolRouteApproach? approach,
+  TrufiBolVehiclePosition? gpsPosition,
   // The itinerary already supplies its own boarding marker.
   bool showBoardingMarkers = true,
   List<TransportNotice> notices = const [],
@@ -70,6 +71,30 @@ List<TrufiLayer> buildTrufiBolLayers({
     }
   }
   return [
+    if (gpsPosition != null && selection != null)
+      TrufiLayer(
+        id: 'trufibol-selected-vehicle',
+        layerLevel: 2001,
+        markers: [
+          TrufiMarker(
+            id: 'trufibol-vehicle-${selection.line.osm}-${normalizeTrufiBolPlate(selection.vehicle.plate)}',
+            position: LatLng(gpsPosition.lat, gpsPosition.lon),
+            widget: Semantics(
+              label:
+                  '${selection.vehicle.plate}${gpsPosition.simulated ? ' SIM' : ''}',
+              child: VehiclePositionMarker(
+                color: colors.primary,
+                heading: gpsPosition.course ?? 0,
+              ),
+            ),
+            size: const Size(44, 44),
+            layerLevel: 2001,
+            imageCacheKey:
+                'trufibol_vehicle_${colors.primary.toARGB32()}_${((gpsPosition.course ?? 0) / 15).round()}',
+            allowOverlap: false,
+          ),
+        ],
+      ),
     if (selection != null && approach != null && approach.segments.isNotEmpty)
       TrufiLayer(
         id: 'trufibol-route-approach',

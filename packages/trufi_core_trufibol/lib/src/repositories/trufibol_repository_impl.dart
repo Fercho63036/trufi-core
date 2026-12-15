@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/data_snapshot.dart';
+import '../models/gps_geojson.dart';
 import '../models/departure_response.dart';
 import '../models/json_fields.dart' as fields;
 import '../models/notices_response.dart';
@@ -18,6 +19,14 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
         client.config.clock,
         client.config.cachePolicy.maxEntries,
       ),
+      _vehiclesCache = ResourceCache(
+        client.config.clock,
+        client.config.cachePolicy.maxEntries,
+      ),
+      _routeGeometriesCache = ResourceCache(
+        client.config.clock,
+        client.config.cachePolicy.maxEntries,
+      ),
       _noticesCache = ResourceCache(
         client.config.clock,
         client.config.cachePolicy.maxEntries,
@@ -28,6 +37,8 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
   final RouteCatalogService catalog;
   final ResourceCache _departuresCache;
   final ResourceCache _noticesCache;
+  final ResourceCache _vehiclesCache;
+  final ResourceCache _routeGeometriesCache;
   String? _credential;
   bool _disposed = false;
 
@@ -58,6 +69,38 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
       ttl: client.config.cachePolicy.departures,
       refresh: refresh,
       parse: DepartureResponse.fromJson,
+    );
+  }
+
+  @override
+  Future<DataSnapshot<TrufiBolGpsSnapshot>> getVehiclePositions({
+    required int osm,
+    bool refresh = false,
+  }) {
+    _checkOpen();
+    _positiveId(osm);
+    return _privateRead(
+      endpoint: TrufiBolEndpoint.vehiclesGeoJson,
+      params: {'osm': '$osm'},
+      ttl: client.config.cachePolicy.vehicles,
+      refresh: refresh,
+      parse: TrufiBolGpsSnapshot.fromJson,
+    );
+  }
+
+  @override
+  Future<DataSnapshot<TrufiBolRouteGeometries>> getRouteGeometries({
+    required int osm,
+    bool refresh = false,
+  }) {
+    _checkOpen();
+    _positiveId(osm);
+    return _privateRead(
+      endpoint: TrufiBolEndpoint.routesGeoJson,
+      params: {'osm': '$osm'},
+      ttl: client.config.cachePolicy.routeGeometries,
+      refresh: refresh,
+      parse: TrufiBolRouteGeometries.fromJson,
     );
   }
 
@@ -116,9 +159,13 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
       _credential = credential;
     }
     final key = jsonEncode([credential, endpoint.path, params]);
-    final cache = endpoint == TrufiBolEndpoint.departures
-        ? _departuresCache
-        : _noticesCache;
+    final cache = switch (endpoint) {
+      TrufiBolEndpoint.departures => _departuresCache,
+      TrufiBolEndpoint.notices => _noticesCache,
+      TrufiBolEndpoint.vehiclesGeoJson => _vehiclesCache,
+      TrufiBolEndpoint.routesGeoJson => _routeGeometriesCache,
+      TrufiBolEndpoint.routes => throw StateError('Public catalog is separate'),
+    };
     return cache.read<T>(
       key: key,
       ttl: ttl,
@@ -151,6 +198,8 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
   void _clearPrivateCache() {
     _departuresCache.clear();
     _noticesCache.clear();
+    _vehiclesCache.clear();
+    _routeGeometriesCache.clear();
   }
 
   void _checkOpen() {

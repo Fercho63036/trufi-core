@@ -8,11 +8,15 @@ class TrufiBolCachePolicy {
     this.departures = const Duration(seconds: 15),
     this.routes = const Duration(seconds: 600),
     this.notices = const Duration(seconds: 60),
+    this.vehicles = const Duration(seconds: 10),
+    this.routeGeometries = const Duration(hours: 1),
     this.maxEntries = 128,
   }) {
     if (departures < const Duration(seconds: 15) ||
         routes < const Duration(seconds: 600) ||
         notices < const Duration(seconds: 60) ||
+        vehicles < const Duration(seconds: 10) ||
+        routeGeometries < const Duration(hours: 1) ||
         maxEntries < 1) {
       throw ArgumentError('Cache policy is below the service minimum');
     }
@@ -21,6 +25,8 @@ class TrufiBolCachePolicy {
   final Duration departures;
   final Duration routes;
   final Duration notices;
+  final Duration vehicles;
+  final Duration routeGeometries;
   final int maxEntries;
 }
 

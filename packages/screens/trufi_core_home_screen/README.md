@@ -615,3 +615,31 @@ clear the approach; ETA expiry does not change its geometry.
 Itinerary sessions do not fetch the catalogue or perform nearby GPS queries.
 The host must wire the validated resolver in trufi-app to enable itinerary
 arrivals and route drawing; that repository remains read-only in phase 4B.
+
+## TrufiBol GPS tracking
+
+GPS is disabled by default for compatibility. To enable it for a host that
+already provides `HomeScreenTrufiBolConfig`, pass `gpsTrackingEnabled: true`
+with the same shared `TrufiBolRepository` and a validated GTFS identity and
+geometry resolver. For example:
+
+```dart
+final client = TrufiBolApiClient(config: TrufiBolConfig(
+  authorizationProvider: loadConsultaKeyFromHost,
+));
+final repository = TrufiBolRepositoryImpl(client: client);
+final trufiBol = HomeScreenTrufiBolConfig(
+  repository: repository,
+  geometryResolver: GtfsTrufiBolGeometryResolver.cochabamba(
+    loadData: loadExistingGtfsData,
+  ),
+  gpsTrackingEnabled: true,
+);
+```
+
+Pass `trufiBol` through the existing HomeScreen configuration. The host owns
+`repository` and `client` and disposes both when finished. The existing
+`/departure` query continues to supply ETA. The selected vehicle uses OSM,
+normalized plate and direction to match GPS. The marker disappears after its
+position ages beyond 90 seconds or tracking ends. Validated GTFS geometry
+remains the fallback for route context. No GPS key belongs in source code.

@@ -9,6 +9,7 @@ class HomeScreenTrufiBolConfig {
   HomeScreenTrufiBolConfig({
     required this.repository,
     this.departuresEnabled = true,
+    this.gpsTrackingEnabled = false,
     this.radius = 300,
     this.pollingInterval = const Duration(seconds: 20),
     this.notices,
@@ -37,6 +38,7 @@ class HomeScreenTrufiBolConfig {
           ? geometryResolver as TrufiBolItineraryResolver
           : null);
   final bool departuresEnabled;
+  final bool gpsTrackingEnabled;
   final int radius;
   final Duration pollingInterval;
   final TrufiBolNoticesConfig? notices;

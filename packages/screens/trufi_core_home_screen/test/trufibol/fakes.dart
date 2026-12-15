@@ -103,6 +103,8 @@ class FakeTrufiBolRepository implements TrufiBolRepository {
   final calls = <DepartureCall>[];
   final noticeCalls = <Map<String, Object?>>[];
   int routesCalls = 0;
+  int gpsCalls = 0;
+  Future<DataSnapshot<TrufiBolGpsSnapshot>> Function(int osm)? onGps;
   bool disposed = false;
   int active = 0;
   int maxActive = 0;
@@ -168,6 +170,35 @@ class FakeTrufiBolRepository implements TrufiBolRepository {
     routesCalls++;
     return snapshot(<TrufiBolRoute>[]);
   }
+
+  @override
+  Future<DataSnapshot<TrufiBolGpsSnapshot>> getVehiclePositions({
+    required int osm,
+    bool refresh = false,
+  }) {
+    gpsCalls++;
+    return onGps?.call(osm) ??
+        Future.value(
+          snapshot(
+            TrufiBolGpsSnapshot(generated: now(), vehicles: []),
+            at: now(),
+          ),
+        );
+  }
+
+  @override
+  Future<DataSnapshot<TrufiBolRouteGeometries>> getRouteGeometries({
+    required int osm,
+    bool refresh = false,
+  }) => Future.value(
+    snapshot(
+      TrufiBolRouteGeometries(
+        attribution: '© OpenStreetMap contributors',
+        routes: [],
+      ),
+      at: now(),
+    ),
+  );
 
   @override
   void dispose() {

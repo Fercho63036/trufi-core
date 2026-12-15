@@ -10,6 +10,8 @@ import 'trufibol_request_coordinator.dart';
 enum TrufiBolEndpoint {
   departures('departure'),
   routes('v1/routes.csv'),
+  vehiclesGeoJson('v1/vehicles.geojson'),
+  routesGeoJson('v1/routes.geojson'),
   notices('notices');
 
   const TrufiBolEndpoint(this.path);
@@ -111,6 +113,8 @@ class TrufiBolApiClient {
         minimumInterval: switch (endpoint) {
           TrufiBolEndpoint.departures => const Duration(seconds: 15),
           TrufiBolEndpoint.routes => const Duration(seconds: 600),
+          TrufiBolEndpoint.vehiclesGeoJson => const Duration(seconds: 10),
+          TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
           TrufiBolEndpoint.notices => const Duration(seconds: 60),
         },
       );
