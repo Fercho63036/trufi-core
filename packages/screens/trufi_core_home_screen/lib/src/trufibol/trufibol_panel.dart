@@ -249,6 +249,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         'accepted': gtfsApproach != null,
         'approachAvailable': gtfsApproach != null,
         'originalLength': approachLength(gtfsApproach),
+        'lengthGeometry': 'validated_approach',
+        'lengthMethod': 'vincenty_each_segment_rounded_metres',
         'continuityValidated': gtfsApproach != null,
         'reason': geometry == null
             ? 'unavailable'
@@ -295,6 +297,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
               'accepted': approach != null,
               'approachAvailable': approach != null,
               'originalLength': approachLength(approach),
+              'lengthGeometry': 'validated_approach',
+              'lengthMethod': 'vincenty_each_segment_rounded_metres',
               'continuityValidated': approach != null,
               'selected': approach != null && gtfsApproach == null,
               'reason': approach == null ? rejection : 'validated',
@@ -467,6 +471,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                             (_tracking?.gpsUnavailable ?? true)
                                 ? null
                                 : _tracking?.gpsPosition,
+                            now: widget.config.clock(),
                           ) ??
                           (_approachProgress == null ? _approach : null)),
                 gpsPosition: _showNotices || (_tracking?.gpsUnavailable ?? true)

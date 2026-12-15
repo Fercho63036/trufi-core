@@ -24,20 +24,68 @@ class TrufiBolApproachProgress {
   final List<LatLng> _main;
   DateTime? _timestamp;
   double? _progress;
+  double? _evidenceProgress;
+  DateTime? _progressTimestamp;
   double? _pendingBack;
+  DateTime? _pendingBackTimestamp;
   int _arrivalCount = 0;
+  DateTime? _arrivalTimestamp;
   TrufiBolRouteApproach? _display;
   bool _hidden = false;
   bool _reliable = false;
 
-  TrufiBolRouteApproach? display(TrufiBolVehiclePosition? gps) {
+  void _invalidate() {
+    _reliable = false;
+    _hidden = false;
+    _pendingBack = null;
+    _arrivalCount = 0;
+    _arrivalTimestamp = null;
+    _evidenceProgress = null;
+    _progressTimestamp = null;
+  }
+
+  TrufiBolRouteApproach? display(
+    TrufiBolVehiclePosition? gps, {
+    DateTime? now,
+  }) {
+    final clock = now ?? gps?.timestamp;
+    if (_pendingBack != null &&
+        _pendingBackTimestamp != null &&
+        clock != null &&
+        clock.difference(_pendingBackTimestamp!) >
+            const Duration(seconds: 90)) {
+      _pendingBack = null;
+      _pendingBackTimestamp = null;
+    }
+    if (_progressTimestamp != null &&
+        clock != null &&
+        clock.difference(_progressTimestamp!) > const Duration(seconds: 90)) {
+      _invalidate();
+    }
+    if (_arrivalTimestamp != null &&
+        clock != null &&
+        clock.difference(_arrivalTimestamp!) > const Duration(seconds: 90)) {
+      _arrivalCount = 0;
+      _arrivalTimestamp = null;
+    }
     if (gps == null) {
       if (_reliable) {
         _report({'event': 'restored', 'reason': 'gps_unavailable'});
       }
       _reliable = false;
+      _hidden = false;
       _pendingBack = null;
       _arrivalCount = 0;
+      _arrivalTimestamp = null;
+      _evidenceProgress = null;
+      _progressTimestamp = null;
+      return original;
+    }
+    if (clock != null &&
+        clock.difference(gps.timestamp) > const Duration(seconds: 90) &&
+        (_timestamp == null || !gps.timestamp.isBefore(_timestamp!))) {
+      _timestamp = gps.timestamp;
+      _invalidate();
       return original;
     }
     if (_timestamp != null && !gps.timestamp.isAfter(_timestamp!)) {
@@ -46,12 +94,15 @@ class TrufiBolApproachProgress {
     }
     _timestamp = gps.timestamp;
     final segments = original.segments;
-    if (segments.isEmpty || segments.any((s) => s.length < 2)) return original;
+    if (segments.isEmpty || segments.any((s) => s.length < 2)) {
+      _invalidate();
+      return original;
+    }
     final origin = segments.last.last;
     if (!_valid(origin) ||
         !_valid(LatLng(gps.lat, gps.lon)) ||
         segments.any((s) => s.any((p) => !_valid(p)))) {
-      _reliable = false;
+      _invalidate();
       return original;
     }
     final scale = math.cos(origin.latitude * math.pi / 180);
@@ -73,10 +124,63 @@ class TrufiBolApproachProgress {
       }
     }
     if (edges.isEmpty) {
-      _reliable = false;
+      _invalidate();
       return original;
     }
     final projections = edges.map((e) => e.project(position)).toList();
+    Map<String, Object?> projectionDiagnostic(List<_Edge> path) {
+      if (path.isEmpty) return const {};
+      var bestEdge = path.first;
+      var best = bestEdge.project(position);
+      for (final edge in path.skip(1)) {
+        final candidate = edge.project(position);
+        if (candidate.distance < best.distance) {
+          best = candidate;
+          bestEdge = edge;
+        }
+      }
+      final t = ((best.offset - bestEdge.start) / bestEdge.length).clamp(
+        0.0,
+        1.0,
+      );
+      final point = bestEdge.a + (bestEdge.b - bestEdge.a) * t;
+      return {
+        'distance': best.distance,
+        'offset': best.offset,
+        'segment': bestEdge.segment,
+        'edge': bestEdge.index,
+        'projectedLatitude': origin.latitude + point.y / 111195,
+        'projectedLongitude': origin.longitude + point.x / (scale * 111195),
+      };
+    }
+
+    Map<String, Object?> evidence() {
+      if (diagnostics == null) return const {};
+      final mainEdges = <_Edge>[];
+      var offset = 0.0;
+      if (_main.every(_valid)) {
+        for (var i = 1; i < _main.length; i++) {
+          final a = xy(_main[i - 1]), b = xy(_main[i]);
+          final length = a.distanceTo(b);
+          if (length > .001) {
+            mainEdges.add(_Edge(0, i, a, b, offset, length));
+            offset += length;
+          }
+        }
+      }
+      return {
+        'approachProjection': projectionDiagnostic(edges),
+        'mainProjection': projectionDiagnostic(mainEdges),
+        'confirmedProgress': _progress,
+        'evidenceProgress': _evidenceProgress,
+        'progressTimestamp': _progressTimestamp?.toUtc().toIso8601String(),
+        'arrivalObservations': _arrivalCount,
+        'arrivalHidden': _hidden,
+        'lengthGeometry': 'validated_approach',
+        'lengthMethod': 'local_equirectangular_unrounded',
+      };
+    }
+
     final candidates = <_Candidate>[];
     for (var i = 0; i < projections.length; i++) {
       final c = projections[i];
@@ -106,7 +210,7 @@ class TrufiBolApproachProgress {
           )
           .toList();
       if (alternatives.isNotEmpty) {
-        final previous = _progress;
+        final previous = _evidenceProgress;
         if (previous == null) {
           ambiguous = true;
           selected = null;
@@ -163,23 +267,39 @@ class TrufiBolApproachProgress {
         (selected != null &&
             total - selected.offset < .5 &&
             selected.distance <= 5);
-    if (arrived && _progress != null && _progress! >= total - 30) {
+    if (arrived &&
+        _evidenceProgress != null &&
+        _evidenceProgress! >= total - 30 &&
+        _progressTimestamp != null &&
+        (now ?? gps.timestamp).difference(_progressTimestamp!) <=
+            const Duration(seconds: 90)) {
       _arrivalCount++;
+      _arrivalTimestamp ??= gps.timestamp;
       if (_arrivalCount >= 2) {
+        _reliable = true;
+        _hidden = true;
         _report({
           'event': 'arrival_confirmed',
           'timestamp': gps.timestamp.toUtc().toIso8601String(),
           'originalLength': total,
           'remainingLength': 0.0,
+          ...evidence(),
         });
-        _reliable = true;
-        _hidden = true;
         return null;
       }
     } else {
       _arrivalCount = 0;
+      _arrivalTimestamp = null;
     }
     if (selected == null) {
+      _reliable = false;
+      _hidden = false;
+      if (!beyond) {
+        _evidenceProgress = null;
+        _progressTimestamp = null;
+        _arrivalCount = 0;
+        _arrivalTimestamp = null;
+      }
       _report({
         'event': 'restored',
         'reason': ambiguous ? 'ambiguous_projection' : 'off_route',
@@ -187,8 +307,9 @@ class TrufiBolApproachProgress {
         'latitude': gps.lat,
         'longitude': gps.lon,
         'originalLength': total,
+        'beyondBoardingCandidate': beyond,
+        ...evidence(),
       });
-      _reliable = false;
       _pendingBack = null;
       return original;
     }
@@ -209,12 +330,17 @@ class TrufiBolApproachProgress {
       } else {
         decision = 'backward_pending';
         _pendingBack = progress;
+        _pendingBackTimestamp = gps.timestamp;
         progress = previous;
       }
     } else {
       _pendingBack = null;
     }
     _progress = progress;
+    if (decision != 'backward_pending') {
+      _evidenceProgress = selected.offset;
+      _progressTimestamp = gps.timestamp;
+    }
     final projectionEdge = edges.firstWhere(
       (edge) => selected!.offset <= edge.start + edge.length,
       orElse: () => edges.last,
@@ -224,6 +350,8 @@ class TrufiBolApproachProgress {
             .clamp(0.0, 1.0);
     final projected =
         projectionEdge.a + (projectionEdge.b - projectionEdge.a) * fraction;
+    _reliable = true;
+    _hidden = false;
     _report({
       'event': decision,
       'timestamp': gps.timestamp.toUtc().toIso8601String(),
@@ -236,9 +364,9 @@ class TrufiBolApproachProgress {
       'progress': progress,
       'originalLength': total,
       'remainingLength': total - progress,
+      'beyondBoardingCandidate': beyond,
+      ...evidence(),
     });
-    _reliable = true;
-    _hidden = false;
     final remaining = <List<LatLng>>[];
     int? lastSegment;
     for (final edge in edges) {
