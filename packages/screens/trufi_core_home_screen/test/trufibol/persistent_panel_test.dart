@@ -109,6 +109,55 @@ Future<void> select(WidgetTester tester, {bool last = false}) async {
 }
 
 void main() {
+  testWidgets('arrivals scroll keeps controls and returns from tracking', (
+    tester,
+  ) async {
+    final repo = FakeTrufiBolRepository()
+      ..onDeparture = (_) async => snapshot(
+        departure(
+          lines: [
+            departureLine(
+              next: [
+                for (var i = 0; i < 8; i++)
+                  arrival(plate: 'TEST$i', eta: i + 1),
+              ],
+            ),
+          ],
+        ),
+        at: tester.binding.clock.now(),
+      );
+    final harness = SessionHarness();
+    await harness.pump(tester, repo);
+    expect(harness.height, closeTo(600 * .35, 2));
+    final calls = repo.calls.length;
+    final scrollable = find.descendant(
+      of: find.byType(TrufiBottomSheet),
+      matching: find.byType(Scrollable),
+    );
+    await tester.drag(scrollable, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(repo.calls, hasLength(calls));
+    expect(find.byTooltip('Refresh'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsOneWidget);
+    await tester.ensureVisible(find.text('Plate: TEST7'));
+    expect(
+      tester.getRect(find.text('Plate: TEST7')).bottom,
+      lessThanOrEqualTo(600),
+    );
+    final position = tester.state<ScrollableState>(scrollable).position;
+    final offset = position.pixels;
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(position.pixels, closeTo(offset, 1));
+    await select(tester, last: true);
+    expect(find.text('Waiting for your trufi'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Upcoming arrivals'), findsOneWidget);
+    expect(harness.open, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'persistent wait leaves map pan, pinch and controls interactive; stop cleans session',
     (tester) async {

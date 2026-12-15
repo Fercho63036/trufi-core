@@ -17,6 +17,7 @@ class NearbyDeparturesPanel extends StatelessWidget {
     this.variantLabels = const {},
     this.clock,
     this.currentState,
+    this.showRefresh = true,
   });
   final TrufiBolLoadState<DepartureResponse> state;
   final VoidCallback onRefresh;
@@ -24,6 +25,7 @@ class NearbyDeparturesPanel extends StatelessWidget {
   final Map<int, String> variantLabels;
   final TrufiBolClock? clock;
   final TrufiBolLoadState<DepartureResponse> Function()? currentState;
+  final bool showRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +62,7 @@ class NearbyDeparturesPanel extends StatelessWidget {
         TrufiBolStatus(
           state: state,
           onRefresh: onRefresh,
+          showRefresh: showRefresh,
           stale:
               groups.values.any(
                 (lines) => lines.any((line) => line.next.isNotEmpty),
@@ -179,16 +182,8 @@ class VehicleArrivalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            !etaAvailable
-                ? l10n.trufiBolUnavailable
-                : vehicle.etaMin == 0
-                ? l10n.trufiBolArriving
-                : l10n.trufiBolEta(vehicle.etaMin),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          Text(l10n.trufiBolPlate(vehicle.plate)),
-          if (vehicle.plate.endsWith('SIM')) Text(l10n.trufiBolSimulated),
+          TrufiBolEta(etaMin: vehicle.etaMin, available: etaAvailable),
+          TrufiBolPlate(plate: vehicle.plate),
           FilledButton.tonal(
             onPressed: enabled ? onSelect : null,
             child: Text(
@@ -197,6 +192,72 @@ class VehicleArrivalCard extends StatelessWidget {
                   : l10n.trufiBolUseReference,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared presentation for the unchanged API plate value.
+class TrufiBolPlate extends StatelessWidget {
+  const TrufiBolPlate({super.key, required this.plate, this.simulated = false});
+  final String plate;
+  final bool simulated;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            border: Border.all(color: theme.colorScheme.outline),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            HomeScreenLocalizations.of(context).trufiBolPlate(plate),
+            style: theme.textTheme.labelLarge,
+          ),
+        ),
+        if (simulated && !plate.endsWith('SIM'))
+          Text('SIM', style: theme.textTheme.labelLarge),
+      ],
+    );
+  }
+}
+
+class TrufiBolEta extends StatelessWidget {
+  const TrufiBolEta({super.key, required this.etaMin, required this.available});
+  final int etaMin;
+  final bool available;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = HomeScreenLocalizations.of(context);
+    final style = Theme.of(context).textTheme.bodyLarge;
+    if (!available || etaMin == 0) {
+      return Text(
+        !available ? l10n.trufiBolUnavailable : l10n.trufiBolArriving,
+        style: style,
+      );
+    }
+    final label = l10n.trufiBolEta(etaMin);
+    final minutes = '$etaMin';
+    final index = label.indexOf(minutes);
+    if (index < 0) return Text(label, style: style);
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: label.substring(0, index)),
+          TextSpan(
+            text: minutes,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          TextSpan(text: label.substring(index + minutes.length)),
         ],
       ),
     );

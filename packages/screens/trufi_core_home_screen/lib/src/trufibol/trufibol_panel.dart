@@ -356,18 +356,6 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     }
   }
 
-  void _resize(double size) {
-    if (_sheetController.isAttached) {
-      unawaited(
-        _sheetController.animateTo(
-          size,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOutCubic,
-        ),
-      );
-    }
-  }
-
   Future<void> _locate() async {
     if (_locating || !_visible || _authorizationRequired) return;
     final generation = ++_locationGeneration;
@@ -429,7 +417,6 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       _trackingSub = _tracking!.stream.listen(_changed);
     });
     unawaited(_resolveGeometry(selection));
-    _resize(MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35);
     widget.onFocus(LatLng(selection.lat, selection.lon));
     _applyActivity();
     _publishLayers();
@@ -439,7 +426,6 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _geometryGeneration++;
     _approach = null;
     _approachProgress = null;
-    _resize(.52);
     _trackingSub?.cancel();
     _tracking?.close();
     setState(() => _tracking = null);
@@ -549,6 +535,25 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       style: Theme.of(context).textTheme.titleLarge,
     );
     final actions = <Widget>[
+      if (!_showNotices)
+        BlocBuilder<
+          TrufiBolPollingCubit<DepartureResponse>,
+          TrufiBolLoadState<DepartureResponse>
+        >(
+          bloc: _tracking ?? widget.itineraryDepartures ?? _nearby,
+          builder: (context, state) => IconButton(
+            tooltip: l10n.trufiBolRefresh,
+            onPressed:
+                state.loading ||
+                    state.authorizationRequired ||
+                    _authorizationRequired
+                ? null
+                : (_tracking?.refresh ??
+                      widget.itineraryDepartures?.refresh ??
+                      _nearby.refresh),
+            icon: const Icon(Icons.refresh),
+          ),
+        ),
       if (_tracking != null && !_showNotices)
         IconButton(
           tooltip: l10n.trufiBolRecenter,
@@ -563,13 +568,27 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         icon: const Icon(Icons.close),
       ),
     ];
+    final back = !_showNotices
+        ? IconButton(
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: _tracking != null
+                ? _changeSelection
+                : widget.onClose ?? () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.arrow_back_rounded),
+          )
+        : null;
     final header = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: largeText
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                title,
+                Row(
+                  children: [
+                    ?back,
+                    Expanded(child: title),
+                  ],
+                ),
                 Align(
                   alignment: Alignment.centerRight,
                   child: Wrap(children: actions),
@@ -578,6 +597,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
             )
           : Row(
               children: [
+                ?back,
                 Expanded(child: title),
                 ...actions,
               ],
@@ -652,12 +672,14 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                     state: state,
                     onChange: _changeSelection,
                     onStop: widget.onClose ?? () => Navigator.of(context).pop(),
+                    showRefresh: false,
                   ),
                 )
               : widget.itineraryDepartures != null
               ? ItineraryArrivals(
                   cubit: widget.itineraryDepartures!,
                   selectionEnabled: !_authorizationRequired,
+                  showRefresh: false,
                   onSelect: _select,
                 )
               : Column(
@@ -681,6 +703,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                           state: state,
                           variantLabels: _variantLabels,
                           onRefresh: _nearby.refresh,
+                          showRefresh: false,
                           onSelect: _authorizationRequired ? (_) {} : _select,
                         ),
                       ),
@@ -703,19 +726,23 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       child: widget.onClose != null
           ? TrufiBottomSheet(
               controller: _sheetController,
-              initialChildSize: .52,
+              initialChildSize: _showNotices || largeText ? .52 : .35,
               minChildSize: MediaQuery.textScalerOf(context).scale(1) > 1.3
                   ? .35
                   : .18,
               maxChildSize: .85,
               snap: true,
-              snapSizes: const [.35, .52],
+              snapSizes: _showNotices || largeText
+                  ? const [.35, .52]
+                  : const [.35],
               onHeightChanged: widget.onHeightChanged,
               header: header,
               child: content,
             )
           : SizedBox(
-              height: MediaQuery.sizeOf(context).height * .62,
+              height:
+                  MediaQuery.sizeOf(context).height *
+                  (_showNotices || largeText ? .62 : .35),
               child: Column(
                 children: [
                   header,

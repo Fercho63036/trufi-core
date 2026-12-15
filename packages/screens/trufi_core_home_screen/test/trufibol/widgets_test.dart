@@ -184,7 +184,13 @@ void main() {
   testWidgets(
     'fresh arrivals remain selectable while refreshing; expiry hides ETA',
     (tester) async {
-      final data = snapshot(departure());
+      final data = snapshot(
+        departure(
+          lines: [
+            departureLine(next: [arrival(eta: 7)]),
+          ],
+        ),
+      );
       var now = fixtureTime;
       var selections = 0;
       Future<void> show(bool stale) => tester.pumpWidget(
@@ -210,6 +216,8 @@ void main() {
       );
       await show(false);
       expect(find.text('Plate: 9120SIM'), findsOneWidget);
+      expect(find.text('Estimated arrival in 7 min'), findsOneWidget);
+      expect(find.text('Simulated test vehicle (SIM).'), findsNothing);
       expect(find.textContaining('Last checked'), findsNothing);
       expect(find.text('Last available estimate'), findsNothing);
       await tester.tap(find.text('Wait for this vehicle'));
@@ -217,6 +225,7 @@ void main() {
       now = fixtureTime.add(const Duration(seconds: 15));
       await show(true);
       expect(find.text('Arrival temporarily unavailable'), findsWidgets);
+      expect(find.text('Estimated arrival in 7 min'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(
@@ -543,6 +552,9 @@ void main() {
       await tester.tap(find.text('Wait for this vehicle'));
       await tester.pumpAndSettle();
       final before = repo.calls.length;
+      await tester.ensureVisible(
+        find.widgetWithText(ChoiceChip, 'Transport notices'),
+      );
       await tester.tap(find.widgetWithText(ChoiceChip, 'Transport notices'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 2));
@@ -551,9 +563,12 @@ void main() {
         find.textContaining('We could not update notices.'),
         findsOneWidget,
       );
+      await tester.ensureVisible(
+        find.widgetWithText(ChoiceChip, 'Upcoming arrivals'),
+      );
       await tester.tap(find.widgetWithText(ChoiceChip, 'Upcoming arrivals'));
       await tester.pumpAndSettle();
-      expect(find.text('MiniBus · Plate: 9120SIM'), findsOneWidget);
+      expect(find.text('Plate: 9120SIM'), findsOneWidget);
       expect(repo.calls.last.lat, -17.391);
       expect(repo.calls.last.osm, 10692381);
       expect(repo.calls.last.radius, isNull);

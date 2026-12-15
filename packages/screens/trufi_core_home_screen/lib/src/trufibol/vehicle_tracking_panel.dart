@@ -5,6 +5,7 @@ import '../../l10n/home_screen_localizations.dart';
 import 'trufibol_polling_cubit.dart';
 import 'trufibol_status.dart';
 import 'vehicle_tracking_cubit.dart';
+import 'nearby_departures_panel.dart';
 
 class VehicleTrackingPanel extends StatelessWidget {
   const VehicleTrackingPanel({
@@ -13,11 +14,13 @@ class VehicleTrackingPanel extends StatelessWidget {
     required this.state,
     required this.onChange,
     this.onStop,
+    this.showRefresh = true,
   });
   final VehicleTrackingCubit cubit;
   final TrufiBolLoadState<DepartureResponse> state;
   final VoidCallback onChange;
   final VoidCallback? onStop;
+  final bool showRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -43,16 +46,14 @@ class VehicleTrackingPanel extends StatelessWidget {
             ),
           ],
         ),
-        Text(
-          '${selection.line.lineType} · ${l10n.trufiBolPlate(selection.vehicle.plate)}',
+        Text(selection.line.lineType),
+        TrufiBolPlate(
+          plate: selection.vehicle.plate,
+          simulated: cubit.gpsPosition?.simulated ?? false,
         ),
-        Text(
-          cubit.lastArrivalStale || cubit.missing
-              ? l10n.trufiBolUnavailable
-              : vehicle.etaMin == 0
-              ? l10n.trufiBolArriving
-              : l10n.trufiBolEta(vehicle.etaMin),
-          style: Theme.of(context).textTheme.headlineSmall,
+        TrufiBolEta(
+          etaMin: vehicle.etaMin,
+          available: !cubit.lastArrivalStale && !cubit.missing,
         ),
         Text(
           selection.useOriginReference
@@ -70,12 +71,10 @@ class VehicleTrackingPanel extends StatelessWidget {
           onRefresh: cubit.refresh,
           fetchedAt: cubit.lastSeenAt,
           stale: false,
+          showRefresh: showRefresh,
         ),
         if (cubit.config.gpsTrackingEnabled && cubit.gpsUnavailable)
           Text(l10n.trufiBolLocationUnavailable),
-        if (vehicle.plate.endsWith('SIM') ||
-            (cubit.gpsPosition?.simulated ?? false))
-          Text(l10n.trufiBolSimulated),
         Wrap(
           spacing: 8,
           runSpacing: 8,

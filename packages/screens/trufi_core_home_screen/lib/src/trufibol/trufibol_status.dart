@@ -17,12 +17,14 @@ class TrufiBolStatus<T> extends StatelessWidget {
     this.fetchedAt,
     this.stale,
     this.notices = false,
+    this.showRefresh = true,
   });
   final TrufiBolLoadState<T> state;
   final VoidCallback? onRefresh;
   final DateTime? fetchedAt;
   final bool? stale;
   final bool notices;
+  final bool showRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -39,32 +41,36 @@ class TrufiBolStatus<T> extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (notices && date != null)
-                    Text(l10n.trufiBolUpdated(trufiBolDate(context, date))),
-                  if (notices &&
-                      ((stale ?? state.stale) ||
-                          (state.error != null && date != null)))
-                    Text(
-                      notices ? l10n.trufiBolNoticesStale : l10n.trufiBolStale,
-                    ),
-                ],
+        if (notices || showRefresh)
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (notices && date != null)
+                      Text(l10n.trufiBolUpdated(trufiBolDate(context, date))),
+                    if (notices &&
+                        ((stale ?? state.stale) ||
+                            (state.error != null && date != null)))
+                      Text(
+                        notices
+                            ? l10n.trufiBolNoticesStale
+                            : l10n.trufiBolStale,
+                      ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: l10n.trufiBolRefresh,
-              onPressed: state.loading || state.authorizationRequired
-                  ? null
-                  : onRefresh,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
+              if (showRefresh)
+                IconButton(
+                  tooltip: l10n.trufiBolRefresh,
+                  onPressed: state.loading || state.authorizationRequired
+                      ? null
+                      : onRefresh,
+                  icon: const Icon(Icons.refresh),
+                ),
+            ],
+          ),
         if (state.loading && date == null)
           LinearProgressIndicator(
             semanticsLabel: notices
