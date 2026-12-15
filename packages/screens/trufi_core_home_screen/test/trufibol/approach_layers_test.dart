@@ -58,10 +58,9 @@ void main() {
   for (final dark in [false, true]) {
     for (final routeColor in ['673AB7', '']) {
       testWidgets(
-        'approach uses itinerary color and lower level; dark=$dark color=$routeColor',
+        'approach uses fixed color and lower level; dark=$dark color=$routeColor',
         (tester) async {
           late List<TrufiLayer> layers;
-          late Color expected;
           final line = departureLine();
           final selection = TrufiBolVehicleSelection(
             line: line,
@@ -82,9 +81,6 @@ void main() {
             supportedLocales: HomeScreenLocalizations.supportedLocales,
             home: Builder(
               builder: (context) {
-                expected = routeColor.isEmpty
-                    ? Theme.of(context).colorScheme.primary
-                    : const Color(0xFF673AB7);
                 layers = buildTrufiBolLayers(
                   context: context,
                   selection: visible ? selection : null,
@@ -98,7 +94,10 @@ void main() {
           final extension = layers.first;
           expect(extension.id, 'trufibol-route-approach');
           expect(extension.layerLevel, lessThan(1000));
-          expect(extension.lines.single.color, expected.withValues(alpha: .35));
+          expect(
+            extension.lines.single.color,
+            const Color(0xFF7E57C2).withValues(alpha: .45),
+          );
           expect(extension.lines.single.lineWidth, 3);
           expect(extension.lines.single.position, points);
           expect(layers.last.markers.single.id, 'trufibol-selected-reference');

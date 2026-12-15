@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:trufi_core_maps/trufi_core_maps.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
-import 'package:trufi_core_routing_ui/trufi_core_routing_ui.dart';
 
 import '../../l10n/home_screen_localizations.dart';
 import 'vehicle_tracking_cubit.dart';
@@ -104,8 +103,7 @@ List<TrufiLayer> buildTrufiBolLayers({
             TrufiLine(
               id: 'trufibol-approach-${selection.line.osm}-$i',
               position: approach.segments[i],
-              color: (parseGtfsColor(approach.color) ?? colors.primary)
-                  .withValues(alpha: .35),
+              color: const Color(0xFF7E57C2).withValues(alpha: .45),
               lineWidth: 3,
             ),
         ],

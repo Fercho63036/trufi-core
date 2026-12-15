@@ -131,6 +131,84 @@ class _IdentityWithoutGeometry implements TrufiBolItineraryResolver {
 }
 
 void main() {
+  testWidgets(
+    'GPS clips the displayed approach and expiry restores it without extra requests',
+    (tester) async {
+      mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
+      final repo = itineraryRepository();
+      var now = fixtureTime;
+      final pending = Completer<DataSnapshot<TrufiBolGpsSnapshot>>();
+      repo.onGps = (osm) => repo.gpsCalls == 1
+          ? Future.value(
+              gpsSnapshot(now, [
+                TrufiBolVehiclePosition(
+                  plate: '9120SIM',
+                  osmRouteId: osm,
+                  directionId: 1,
+                  lat: -17.391,
+                  lon: -66.151,
+                  timestamp: now,
+                  ageSeconds: 0,
+                ),
+              ]),
+            )
+          : pending.future;
+      final value = itinerary();
+      final store = MemoryHomeRepository()
+        ..plan = routing.Plan(itineraries: [value])
+        ..selected = value
+        ..from = homeFrom
+        ..to = homeTo;
+      final planner = RoutePlannerCubit(
+        repository: store,
+        requestService: ScriptedPlanService(),
+      );
+      await planner.initialize();
+      final moves = await pumpHome(
+        tester,
+        planner,
+        trufiBol: HomeScreenTrufiBolConfig(
+          repository: repo,
+          clock: () => now,
+          geometryResolver: identityResolver(withPrefix: true),
+          gpsTrackingEnabled: true,
+        ),
+      );
+      await tester.tap(find.byType(ItineraryCard));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('View upcoming arrivals'));
+      await tester.tap(find.text('View upcoming arrivals'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Wait for this vehicle'));
+      await tester.tap(find.text('Wait for this vehicle'));
+      await tester.pumpAndSettle();
+      final clipped = moves.layers
+          .firstWhere((l) => l.id == 'trufibol-route-approach')
+          .lines
+          .first
+          .position;
+      expect(clipped.first.latitude, closeTo(-17.391, .00002));
+      expect(clipped.last, boarding);
+      expect(repo.gpsCalls, 1);
+      now = fixtureTime.add(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 20));
+      expect(repo.gpsCalls, 2);
+      now = fixtureTime.add(const Duration(seconds: 91));
+      await tester.pump(const Duration(seconds: 71));
+      await tester.pump();
+      final restored = moves.layers
+          .firstWhere((l) => l.id == 'trufibol-route-approach')
+          .lines
+          .first
+          .position;
+      expect(restored.first.latitude, closeTo(-17.392, .00002));
+      expect(repo.gpsCalls, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      pending.complete(gpsSnapshot(now, []));
+      await tester.pump();
+    },
+  );
+
   for (final (
         name,
         gtfsPrefix,
@@ -599,7 +677,7 @@ void main() {
           expect(originalLines.first.lineWidth, 6);
           expect(
             extensions.single.lines.single.color,
-            originalLines.first.color.withValues(alpha: .35),
+            const Color(0xFF7E57C2).withValues(alpha: .45),
           );
           final staticPoints = extensions.single.lines.single.position.toList();
           await tester.pump(const Duration(seconds: 16));

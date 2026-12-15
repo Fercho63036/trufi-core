@@ -20,6 +20,7 @@ import 'notices_panel.dart';
 import 'trufibol_layers.dart';
 import 'trufibol_geometry.dart';
 import 'trufibol_route_approach.dart';
+import 'trufibol_approach_progress.dart';
 import 'trufibol_polling_cubit.dart';
 import 'vehicle_tracking_cubit.dart';
 import 'vehicle_tracking_panel.dart';
@@ -67,6 +68,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   late bool _showNotices;
   final _sheetController = DraggableScrollableController();
   TrufiBolRouteApproach? _approach;
+  TrufiBolApproachProgress? _approachProgress;
   int _geometryGeneration = 0;
   final Map<int, String> _variantLabels = {};
   bool _catalogRequested = false;
@@ -200,6 +202,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   Future<void> _resolveGeometry(TrufiBolVehicleSelection selection) async {
     final generation = ++_geometryGeneration;
     _approach = null;
+    _approachProgress = null;
     final itinerary = widget.itineraryDepartures;
     final planned = itinerary?.itinerary;
     final index = itinerary?.legIndex;
@@ -266,6 +269,21 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         } catch (_) {
           // Optional route context retains validated GTFS geometry.
         }
+      }
+      if (!mounted ||
+          generation != _geometryGeneration ||
+          !identical(_tracking?.selection, selection) ||
+          !identical(itinerary?.itinerary, planned) ||
+          itinerary?.legIndex != index) {
+        return;
+      }
+      if (_approach != null) {
+        _approachProgress = TrufiBolApproachProgress(
+          _approach!,
+          main: index != null && planned != null
+              ? planned.legs[index].decodedPoints
+              : const [],
+        );
       }
       _publishLayers();
     } catch (_) {
@@ -354,6 +372,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   void _changeSelection() {
     _geometryGeneration++;
     _approach = null;
+    _approachProgress = null;
     _resize(.52);
     _trackingSub?.cancel();
     _tracking?.close();
@@ -380,7 +399,14 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                               .lines ??
                           const [],
                 selection: _showNotices ? null : _tracking?.selection,
-                approach: _showNotices ? null : _approach,
+                approach: _showNotices
+                    ? null
+                    : (_approachProgress?.display(
+                            (_tracking?.gpsUnavailable ?? true)
+                                ? null
+                                : _tracking?.gpsPosition,
+                          ) ??
+                          (_approachProgress == null ? _approach : null)),
                 gpsPosition: _showNotices || (_tracking?.gpsUnavailable ?? true)
                     ? null
                     : _tracking?.gpsPosition,
