@@ -125,6 +125,9 @@ void main() {
     sheet.controller!.jumpTo(.7);
     await tester.pumpAndSettle();
     expect(harness.height, closeTo(600 * .7, 2));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(harness.height, closeTo(600 * .35, 2));
     await tester.pumpWidget(const SizedBox());
   });
 

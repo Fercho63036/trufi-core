@@ -438,6 +438,11 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _trackingSub?.cancel();
     _tracking?.close();
     setState(() => _tracking = null);
+    if (_sheetController.isAttached) {
+      _sheetController.jumpTo(
+        MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35,
+      );
+    }
     _applyActivity();
     _publishLayers();
   }
@@ -544,9 +549,11 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           : _tracking != null
           ? l10n.trufiBolWaiting
           : l10n.trufiBolArrivals,
-      style: Theme.of(context).textTheme.titleSmall,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+      style: Theme.of(
+        context,
+      ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+      maxLines: compactHeader ? null : 1,
+      overflow: compactHeader ? null : TextOverflow.ellipsis,
     );
     final actions = <Widget>[
       if (!_showNotices)

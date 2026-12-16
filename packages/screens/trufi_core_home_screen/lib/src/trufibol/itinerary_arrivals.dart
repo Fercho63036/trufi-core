@@ -42,7 +42,7 @@ class ItineraryArrivals extends StatelessWidget {
             for (final line in lines)
               for (final vehicle in line.next) (line, vehicle),
           ]..sort((a, b) => a.$2.etaMin.compareTo(b.$2.etaMin));
-          return Column(
+          final content = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -159,6 +159,15 @@ class ItineraryArrivals extends StatelessWidget {
                     ),
                   ),
             ],
+          );
+          if (onSelect != null) return content;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: content,
           );
         },
       );

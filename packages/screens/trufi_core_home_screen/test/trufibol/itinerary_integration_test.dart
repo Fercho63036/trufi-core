@@ -132,6 +132,45 @@ class _IdentityWithoutGeometry implements TrufiBolItineraryResolver {
 }
 
 void main() {
+  testWidgets('itinerary wait section uses a themed surface', (tester) async {
+    final cubit = ItineraryDeparturesCubit(
+      itineraryConfig(itineraryRepository()),
+    );
+    cubit.setAvailable(true);
+    await cubit.select(itinerary());
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: HomeScreenLocalizations.localizationsDelegates,
+        supportedLocales: HomeScreenLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ItineraryArrivals(cubit: cubit, onOpen: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = find.text('Vehicle wait');
+    final container = tester.widget<Container>(
+      find
+          .ancestor(
+            of: title,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Container &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration! as BoxDecoration).color ==
+                      Theme.of(
+                        tester.element(title),
+                      ).colorScheme.surfaceContainerHigh,
+            ),
+          )
+          .first,
+    );
+    expect(container.decoration, isA<BoxDecoration>());
+    expect(find.text('View upcoming arrivals'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await cubit.close();
+  });
+
   testWidgets(
     'global selection lock and itinerary invalidation block selection',
     (tester) async {
