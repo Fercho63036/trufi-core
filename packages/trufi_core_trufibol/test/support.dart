@@ -7,8 +7,8 @@ import 'package:http/testing.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 // Synthetic credential, valid only for MockClient tests.
-const testKey = 'tt_fixture_only_not_a_real_key';
-const otherTestKey = 'tt_second_fixture_only_not_a_real_key';
+const testKey = 'tt_0123456789abcdef0123456789abcdef01234567';
+const otherTestKey = 'tt_abcdef0123456789abcdef0123456789abcdef01';
 
 String fixture(String name) => File('test/fixtures/$name').readAsStringSync();
 Map<String, dynamic> departureJson() =>

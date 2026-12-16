@@ -8,14 +8,14 @@ class TrufiBolCachePolicy {
     this.departures = const Duration(seconds: 15),
     this.routes = const Duration(seconds: 600),
     this.notices = const Duration(seconds: 60),
-    this.vehicles = const Duration(seconds: 10),
+    this.vehicles = const Duration(seconds: 15),
     this.routeGeometries = const Duration(hours: 1),
     this.maxEntries = 128,
   }) {
     if (departures < const Duration(seconds: 15) ||
         routes < const Duration(seconds: 600) ||
         notices < const Duration(seconds: 60) ||
-        vehicles < const Duration(seconds: 10) ||
+        vehicles < const Duration(seconds: 15) ||
         routeGeometries < const Duration(hours: 1) ||
         maxEntries < 1) {
       throw ArgumentError('Cache policy is below the service minimum');
@@ -38,11 +38,15 @@ class TrufiBolConfig {
     TrufiBolClock? clock,
     TrufiBolCachePolicy? cachePolicy,
     this.pollingInterval = const Duration(seconds: 20),
+    bool allowInsecureHttpForLocalTesting = false,
   }) : baseUri = baseUri ?? Uri.https('api.trufibol.com'),
        clock = clock ?? DateTime.now,
        cachePolicy = cachePolicy ?? TrufiBolCachePolicy() {
     if (!this.baseUri.hasAuthority ||
-        !['http', 'https'].contains(this.baseUri.scheme) ||
+        (this.baseUri.scheme != 'https' &&
+            !(this.baseUri.scheme == 'http' &&
+                allowInsecureHttpForLocalTesting &&
+                !const bool.fromEnvironment('dart.vm.product'))) ||
         this.baseUri.userInfo.isNotEmpty ||
         this.baseUri.hasQuery ||
         this.baseUri.hasFragment ||

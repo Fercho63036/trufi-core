@@ -19,6 +19,7 @@ enum TrufiBolEndpoint {
 }
 
 class TrufiBolApiClient {
+  static final _consumerKey = RegExp(r'^tt_[0-9a-fA-F]{40}$');
   TrufiBolApiClient({
     required this.config,
     http.Client? httpClient,
@@ -43,9 +44,7 @@ class TrufiBolApiClient {
     } catch (_) {
       throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
     }
-    if (!key.startsWith('tt_') ||
-        key.length <= 3 ||
-        key.contains(RegExp(r'\s'))) {
+    if (key.length != 43 || !_consumerKey.hasMatch(key)) {
       throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
     }
     _checkOpen();
@@ -78,9 +77,7 @@ class TrufiBolApiClient {
     final private = endpoint != TrufiBolEndpoint.routes;
     final credential = private ? apiKey ?? await resolveAuthorization() : null;
     if (private &&
-        (!credential!.startsWith('tt_') ||
-            credential.length <= 3 ||
-            credential.contains(RegExp(r'\s')))) {
+        (credential!.length != 43 || !_consumerKey.hasMatch(credential))) {
       throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
     }
     final scope = jsonEncode([

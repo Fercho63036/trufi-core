@@ -44,12 +44,17 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
 
   /// Arrivals can refresh at expiry; other resources retain their interval.
   bool get refreshAtExpiry => false;
+
+  /// Invalidate a tracking session when it is stopped, without affecting
+  /// other consumers that intentionally keep a paused request alive.
+  bool get invalidateOnPause => false;
   bool get active => _active;
   Future<DataSnapshot<T>> read({required bool refresh});
 
   void setActive(bool value) {
     if (isClosed || _active == value) return;
     _active = value;
+    if (!value && invalidateOnPause) _generation++;
     _poll?.cancel();
     _expiry?.cancel();
     if (value) {

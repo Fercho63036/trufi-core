@@ -53,13 +53,12 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
   }) async {
     _checkOpen();
     _coordinates(lat, lon);
-    if (radius != null && (radius < 50 || radius > 1000)) _invalid();
     _positiveId(osm);
     _positiveId(lineId);
     final params = <String, String>{
       'lat': _coordinate(lat),
       'lon': _coordinate(lon),
-      if (radius != null) 'radius': '$radius',
+      if (radius != null) 'radius': '${radius.clamp(50, 1000)}',
       if (osm != null) 'osm': '$osm',
       if (osm == null && lineId != null) 'line_id': '$lineId',
     };

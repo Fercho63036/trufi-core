@@ -47,7 +47,8 @@ void main() {
       });
       final client = TrufiBolApiClient(
         config: TrufiBolConfig(
-          authorizationProvider: () => 'tt_fixture_only_not_a_real_key',
+          authorizationProvider: () =>
+              'tt_0123456789abcdef0123456789abcdef01234567',
           clock: now,
         ),
         httpClient: transport,
@@ -99,7 +100,8 @@ void main() {
       });
       final client = TrufiBolApiClient(
         config: TrufiBolConfig(
-          authorizationProvider: () => 'tt_fixture_only_not_a_real_key',
+          authorizationProvider: () =>
+              'tt_0123456789abcdef0123456789abcdef01234567',
           clock: now,
         ),
         httpClient: transport,
@@ -145,7 +147,8 @@ void main() {
         });
         final client = TrufiBolApiClient(
           config: TrufiBolConfig(
-            authorizationProvider: () => 'tt_fixture_only_not_a_real_key',
+            authorizationProvider: () =>
+                'tt_0123456789abcdef0123456789abcdef01234567',
           ),
           httpClient: transport,
         );

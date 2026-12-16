@@ -45,6 +45,8 @@ class TrufiBolVehicleSelection {
 class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   @override
   bool get refreshAtExpiry => true;
+  @override
+  bool get invalidateOnPause => true;
   VehicleTrackingCubit(this.config, this.selection)
     : _source = null,
       lastArrival = selection.vehicle,
@@ -83,6 +85,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   void _setGpsActive(bool value) {
     if (!config.gpsTrackingEnabled || isClosed || _gpsActive == value) return;
     _gpsActive = value;
+    if (!value) _gpsGeneration++;
     _gpsTimer?.cancel();
     _gpsExpiry?.cancel();
     _publishGps();
@@ -146,6 +149,8 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
               ? retry
               : const Duration(seconds: 20),
         );
+      } else if (_gpsActive && !isClosed) {
+        _scheduleGps(Duration.zero);
       }
     }
   }

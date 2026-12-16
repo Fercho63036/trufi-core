@@ -8,6 +8,51 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'fakes.dart';
 
 void main() {
+  test('stopped tracking discards old GPS and arrival responses on resume', () {
+    fakeAsync((time) {
+      DateTime now() => fixtureTime.add(time.elapsed);
+      final oldGps = Completer<DataSnapshot<TrufiBolGpsSnapshot>>();
+      final oldArrival = Completer<DataSnapshot<DepartureResponse>>();
+      final repo = FakeTrufiBolRepository()..now = now;
+      repo.onGps = (_) => repo.gpsCalls == 1
+          ? oldGps.future
+          : Future.value(gpsSnapshot(now(), [gps(now(), lat: -17.36)]));
+      repo.onDeparture = (_) => repo.calls.length == 1
+          ? oldArrival.future
+          : Future.value(snapshot(departure(), at: now()));
+      final cubit = VehicleTrackingCubit(
+        HomeScreenTrufiBolConfig(
+          repository: repo,
+          gpsTrackingEnabled: true,
+          clock: now,
+        ),
+        selection(),
+      );
+      cubit.setActive(true);
+      time.elapse(Duration.zero);
+      time.flushMicrotasks();
+      cubit.setActive(false);
+      oldArrival.complete(snapshot(departure(), at: now()));
+      time.flushMicrotasks();
+      expect(cubit.state.snapshot, isNull);
+      time.elapse(const Duration(minutes: 1));
+      expect(repo.gpsCalls, 1);
+      expect(repo.calls, hasLength(1));
+      cubit.setActive(true);
+      time.elapse(Duration.zero);
+      time.flushMicrotasks();
+      oldGps.complete(gpsSnapshot(now(), [gps(now(), lat: -17.5)]));
+      time.flushMicrotasks();
+      expect(cubit.gpsPosition, isNull);
+      time.elapse(Duration.zero);
+      time.flushMicrotasks();
+      expect(repo.gpsCalls, 2);
+      expect(cubit.gpsPosition?.lat, -17.36);
+      cubit.close();
+      time.flushMicrotasks();
+    });
+  });
+
   test(
     'GPS correlates route, plate and direction independently of ETA',
     () async {

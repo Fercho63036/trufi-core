@@ -10,17 +10,16 @@ class HomeScreenTrufiBolConfig {
     required this.repository,
     this.departuresEnabled = true,
     this.gpsTrackingEnabled = false,
-    this.radius = 300,
+    int radius = 300,
     this.pollingInterval = const Duration(seconds: 20),
     this.notices,
     this.geometryResolver,
     this.itineraryResolver,
     this.diagnostics,
     TrufiBolClock? clock,
-  }) : clock = clock ?? DateTime.now {
-    if (radius < 50 ||
-        radius > 1000 ||
-        pollingInterval < const Duration(seconds: 15)) {
+  }) : radius = radius.clamp(50, 1000),
+       clock = clock ?? DateTime.now {
+    if (pollingInterval < const Duration(seconds: 15)) {
       throw ArgumentError('Invalid arrivals presentation configuration');
     }
   }
@@ -41,6 +40,7 @@ class HomeScreenTrufiBolConfig {
   final bool departuresEnabled;
   final bool gpsTrackingEnabled;
   final int radius;
+
   /// Maximum normal wait after an arrivals attempt: a fresh snapshot can cause
   /// an earlier refresh at expiry. Failures retain this delay and Retry-After.
   final Duration pollingInterval;

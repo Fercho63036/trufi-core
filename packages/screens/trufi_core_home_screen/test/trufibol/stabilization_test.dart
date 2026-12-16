@@ -30,7 +30,8 @@ class StabilityRig {
     });
     client = TrufiBolApiClient(
       config: TrufiBolConfig(
-        authorizationProvider: () => 'tt_synthetic_test_only',
+        authorizationProvider: () =>
+            'tt_0123456789abcdef0123456789abcdef01234567',
         clock: now,
       ),
       httpClient: transport,

@@ -94,6 +94,37 @@ void main() {
   });
 
   test(
+    'GPS cache expires at 15 seconds independently of 10 second guard',
+    () async {
+      final h = Harness(
+        handler: (_) async => jsonResponse({
+          'type': 'FeatureCollection',
+          'generated': '2026-12-14T15:00:00Z',
+          'features': [],
+        }),
+      );
+      addTearDown(h.dispose);
+      final first = await h.repository.getVehiclePositions(osm: 123);
+      expect(first.expiresAt.difference(first.fetchedAt), const Duration(seconds: 15));
+      h.advance(10);
+      expect((await h.repository.getVehiclePositions(osm: 123)).fromCache, isTrue);
+      expect(h.requests, hasLength(1));
+      expect(
+        (await h.repository.getVehiclePositions(osm: 123, refresh: true)).fromCache,
+        isFalse,
+      );
+      expect(h.requests, hasLength(2));
+      h.advance(15);
+      expect((await h.repository.getVehiclePositions(osm: 123)).fromCache, isFalse);
+      expect(h.requests, hasLength(3));
+      expect(
+        () => TrufiBolCachePolicy(vehicles: const Duration(seconds: 14)),
+        throwsArgumentError,
+      );
+    },
+  );
+
+  test(
     'same rounded position and effective filter cannot evade the guard',
     () async {
       final h = Harness();
@@ -373,14 +404,56 @@ void main() {
     },
   );
 
+  test('radius is clamped before request and cache lookup', () async {
+    final h = Harness();
+    addTearDown(h.dispose);
+    await h.departures(radius: 49);
+    await h.departures(radius: 50);
+    await h.departures(radius: 1001);
+    await h.departures(radius: 1000);
+    expect(h.requests.map((r) => r.url.queryParameters['radius']), [
+      '50',
+      '1000',
+    ]);
+  });
+
+  test(
+    'consumer key format is enforced for provider and direct calls',
+    () async {
+      final h = Harness();
+      addTearDown(h.dispose);
+      for (final key in [
+        'tt_short',
+        'tb_0123456789abcdef0123456789abcdef01234567',
+        'tt_0123456789abcdef0123456789abcdef0123456g',
+        '$testKey\n',
+      ]) {
+        h.key = key;
+        await expectLater(
+          h.departures(),
+          throwsA(errorKind(TrufiBolErrorKind.unauthorized)),
+        );
+        await expectLater(
+          h.client.get(TrufiBolEndpoint.departures, {
+            'lat': '0',
+            'lon': '0',
+          }, apiKey: key),
+          throwsA(errorKind(TrufiBolErrorKind.unauthorized)),
+        );
+      }
+      expect(h.requests, isEmpty);
+      h.key = testKey.toUpperCase().replaceFirst('TT_', 'tt_');
+      await h.departures();
+      expect(h.requests, hasLength(1));
+    },
+  );
+
   test('bad parameters fail locally without requests', () async {
     final h = Harness();
     addTearDown(h.dispose);
     final cases = [
       () => h.departures(lat: double.nan),
       () => h.departures(lat: -91),
-      () => h.departures(radius: 49),
-      () => h.departures(radius: 1001),
       () => h.departures(osm: 0),
       () => h.departures(lineId: -1),
       () => h.repository.getDepartures(lat: 0, lon: 181),
@@ -444,6 +517,7 @@ void main() {
       'https://user:password@example.invalid',
       'https://example.invalid?key=x',
       'file:///tmp',
+      'http://localhost:8080',
       'https://example.invalid/#key',
     ]) {
       expect(
@@ -454,6 +528,14 @@ void main() {
         throwsArgumentError,
       );
     }
+    expect(
+      TrufiBolConfig(
+        authorizationProvider: () => testKey,
+        baseUri: Uri.parse('http://localhost:8080'),
+        allowInsecureHttpForLocalTesting: true,
+      ).baseUri.scheme,
+      'http',
+    );
     expect(
       () => TrufiBolConfig(
         authorizationProvider: () => testKey,

@@ -41,13 +41,10 @@ void main() {
   );
   test('validates UI settings and explicit notice filters', () {
     final repo = FakeTrufiBolRepository();
+    expect(HomeScreenTrufiBolConfig(repository: repo, radius: 49).radius, 50);
     expect(
-      () => HomeScreenTrufiBolConfig(repository: repo, radius: 49),
-      throwsArgumentError,
-    );
-    expect(
-      () => HomeScreenTrufiBolConfig(repository: repo, radius: 1001),
-      throwsArgumentError,
+      HomeScreenTrufiBolConfig(repository: repo, radius: 1001).radius,
+      1000,
     );
     expect(
       () => HomeScreenTrufiBolConfig(
