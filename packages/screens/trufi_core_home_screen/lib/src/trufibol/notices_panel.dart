@@ -37,10 +37,28 @@ class TrufiBolNoticesPanel extends StatelessWidget {
                       notice.title,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                    Text(switch (notice.kind) {
+                      'bloqueo' => l10n.trufiBolNoticeBlock,
+                      'desvio' => l10n.trufiBolNoticeDetour,
+                      'feria' => l10n.trufiBolNoticeMarket,
+                      'obra' => l10n.trufiBolNoticeWorks,
+                      'evento' => l10n.trufiBolNoticeEvent,
+                      'otro' => l10n.trufiBolNoticeOther,
+                      _ => notice.kind,
+                    }),
                     Text(
-                      notice.validTo != null && !now.isBefore(notice.validTo!)
+                      notice.validTo != null &&
+                              notice.validTo!.isAfter(
+                                state.snapshot!.data.time,
+                              ) &&
+                              !now.isBefore(notice.validTo!)
                           ? l10n.trufiBolExpired
-                          : now.isBefore(notice.validFrom)
+                          : notice.validFrom.isAfter(
+                                  state.snapshot!.data.time,
+                                ) &&
+                                !now.isBefore(notice.validFrom)
+                          ? l10n.trufiBolActive
+                          : !notice.active
                           ? l10n.trufiBolUpcoming
                           : l10n.trufiBolActive,
                     ),

@@ -979,6 +979,12 @@
   "@trufiBolNoNotices": {
     "description": "TrufiBol arrivals and transport notices."
   },
+  "trufiBolNoticeBlock": "Road block",
+  "trufiBolNoticeDetour": "Detour",
+  "trufiBolNoticeMarket": "Street market",
+  "trufiBolNoticeWorks": "Roadworks",
+  "trufiBolNoticeEvent": "Event",
+  "trufiBolNoticeOther": "Other",
   "trufiBolExpired": "Validity ended",
   "@trufiBolExpired": {
     "description": "TrufiBol arrivals and transport notices."

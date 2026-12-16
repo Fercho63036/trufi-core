@@ -4,6 +4,27 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'support.dart';
 
 void main() {
+  test('notices accepts only documented filters and uses API key header', () async {
+    final h = Harness();
+    addTearDown(h.dispose);
+    final filters = {
+      'municipio': '1',
+      'department': '3',
+      'lat': '-17.39',
+      'lon': '-66.15',
+      'radius_km': '5',
+    };
+    await h.client.get(TrufiBolEndpoint.notices, filters);
+    expect(h.requests.single.url.queryParameters, filters);
+    expect(h.requests.single.headers['X-Api-Key'], testKey);
+    for (final key in ['radius', 'osm', 'line_id', 'unknown', 'key']) {
+      await expectLater(
+        h.client.get(TrufiBolEndpoint.notices, {key: '1'}),
+        throwsA(errorKind(TrufiBolErrorKind.invalidRequest)),
+      );
+    }
+    expect(h.requests, hasLength(1));
+  });
   for (final status in [405, 414]) {
     test('HTTP $status is permanent', () async {
       final h = Harness(handler: (_) async => jsonResponse({}, status: status));

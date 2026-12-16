@@ -684,6 +684,24 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
       'No hay avisos informados para estos filtros.';
 
   @override
+  String get trufiBolNoticeBlock => 'Bloqueo';
+
+  @override
+  String get trufiBolNoticeDetour => 'Desvío';
+
+  @override
+  String get trufiBolNoticeMarket => 'Feria';
+
+  @override
+  String get trufiBolNoticeWorks => 'Obra';
+
+  @override
+  String get trufiBolNoticeEvent => 'Evento';
+
+  @override
+  String get trufiBolNoticeOther => 'Otro';
+
+  @override
   String get trufiBolExpired => 'Vigencia finalizada';
 
   @override

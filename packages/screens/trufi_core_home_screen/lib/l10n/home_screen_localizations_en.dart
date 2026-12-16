@@ -681,6 +681,24 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
   String get trufiBolNoNotices => 'No notices reported for these filters.';
 
   @override
+  String get trufiBolNoticeBlock => 'Road block';
+
+  @override
+  String get trufiBolNoticeDetour => 'Detour';
+
+  @override
+  String get trufiBolNoticeMarket => 'Street market';
+
+  @override
+  String get trufiBolNoticeWorks => 'Roadworks';
+
+  @override
+  String get trufiBolNoticeEvent => 'Event';
+
+  @override
+  String get trufiBolNoticeOther => 'Other';
+
+  @override
   String get trufiBolExpired => 'Validity ended';
 
   @override

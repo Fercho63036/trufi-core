@@ -1225,6 +1225,42 @@ abstract class HomeScreenLocalizations {
   /// **'No notices reported for these filters.'**
   String get trufiBolNoNotices;
 
+  /// No description provided for @trufiBolNoticeBlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Road block'**
+  String get trufiBolNoticeBlock;
+
+  /// No description provided for @trufiBolNoticeDetour.
+  ///
+  /// In en, this message translates to:
+  /// **'Detour'**
+  String get trufiBolNoticeDetour;
+
+  /// No description provided for @trufiBolNoticeMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Street market'**
+  String get trufiBolNoticeMarket;
+
+  /// No description provided for @trufiBolNoticeWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Roadworks'**
+  String get trufiBolNoticeWorks;
+
+  /// No description provided for @trufiBolNoticeEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Event'**
+  String get trufiBolNoticeEvent;
+
+  /// No description provided for @trufiBolNoticeOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get trufiBolNoticeOther;
+
   /// TrufiBol arrivals and transport notices.
   ///
   /// In en, this message translates to:

@@ -75,9 +75,11 @@ TransportNotice notice({
   bool future = false,
   bool end = false,
   DateTime? validTo,
+  String kind = 'obra',
+  bool? active,
 }) => TransportNotice(
   id: id,
-  kind: 'obra',
+  kind: kind,
   title: 'Obra en la avenida',
   place: 'Lugar original',
   text: 'Texto original de la autoridad',
@@ -90,7 +92,7 @@ TransportNotice notice({
       ? fixtureTime.add(const Duration(days: 1))
       : fixtureTime.subtract(const Duration(days: 1)),
   validTo: validTo ?? (end ? fixtureTime.add(const Duration(days: 2)) : null),
-  active: !future,
+  active: active ?? !future,
   municipioId: 1,
   departmentId: 3,
 );

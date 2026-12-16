@@ -8,6 +8,42 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'fakes.dart';
 
 void main() {
+  test('notices polling pauses, resumes and stops on close without duplicates', () {
+    fakeAsync((time) {
+      DateTime now() => fixtureTime.add(time.elapsed);
+      final repo = FakeTrufiBolRepository()..now = now;
+      final cubit = TrufiBolNoticesCubit(
+        configFor(repo, clock: now, notices: TrufiBolNoticesConfig(municipio: 1)),
+      );
+      cubit.setActive(true);
+      cubit.setActive(true);
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(1));
+      time.elapse(const Duration(seconds: 179));
+      expect(repo.noticeCalls, hasLength(1));
+      time.elapse(const Duration(seconds: 1));
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(2));
+      cubit.setActive(false);
+      time.elapse(const Duration(seconds: 181));
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(2));
+      cubit.setActive(true);
+      cubit.setActive(true);
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(3));
+      time.elapse(const Duration(seconds: 179));
+      expect(repo.noticeCalls, hasLength(3));
+      time.elapse(const Duration(seconds: 1));
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(4));
+      cubit.close();
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 181));
+      time.flushMicrotasks();
+      expect(repo.noticeCalls, hasLength(4));
+    });
+  });
   for (final status in [405, 414]) {
     test('permanent HTTP $status does not resume automatically', () {
       fakeAsync((time) {

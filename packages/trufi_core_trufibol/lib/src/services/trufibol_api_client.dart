@@ -78,6 +78,18 @@ class TrufiBolApiClient {
     )) {
       throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
     }
+    if (endpoint == TrufiBolEndpoint.notices &&
+        parameters.keys.any(
+          (key) => !const {
+            'municipio',
+            'department',
+            'lat',
+            'lon',
+            'radius_km',
+          }.contains(key),
+        )) {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+    }
     final normalized = Map<String, String>.from(parameters);
     if (endpoint == TrufiBolEndpoint.departures ||
         normalized.containsKey('lat') ||

@@ -685,6 +685,24 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
       'Für diese Filter sind keine Meldungen vorhanden.';
 
   @override
+  String get trufiBolNoticeBlock => 'Straßensperre';
+
+  @override
+  String get trufiBolNoticeDetour => 'Umleitung';
+
+  @override
+  String get trufiBolNoticeMarket => 'Straßenmarkt';
+
+  @override
+  String get trufiBolNoticeWorks => 'Baustelle';
+
+  @override
+  String get trufiBolNoticeEvent => 'Veranstaltung';
+
+  @override
+  String get trufiBolNoticeOther => 'Sonstiges';
+
+  @override
   String get trufiBolExpired => 'Gültigkeit beendet';
 
   @override

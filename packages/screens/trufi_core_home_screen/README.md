@@ -429,7 +429,12 @@ location. The constructor `TrufiBolNoticesConfig({municipio, department, lat,
 lon, radiusKm})` requires an explicit area and validates the same filter ranges
 as the data layer. Coordinate filters use a fixed host-configured point; no
 municipality or coordinates are silently assumed. Configuration is captured
-when a panel session opens.
+when a panel session opens. Notices refresh independently every three minutes;
+their data cache lasts at least 60 seconds. When coordinates are configured,
+omitting `radiusKm` uses the provider's 20 km default (allowed range: 1–100 km).
+The API returns active notices and those starting within the next seven days,
+including notices without a point. A failed refresh can retain the last data
+with an error and its last-update time.
 
 The host creates and shares one repository/client/coordinator scope, supplies
 authorization without embedding real keys here, and uses the same clock for
