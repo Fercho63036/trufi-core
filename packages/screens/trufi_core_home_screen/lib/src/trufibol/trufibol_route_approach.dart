@@ -7,11 +7,15 @@ import 'trufibol_geometry.dart';
 
 /// Optional static context before boarding, never a vehicle trajectory.
 class TrufiBolRouteApproach {
-  TrufiBolRouteApproach(List<List<LatLng>> segments, this.color)
-    : segments = List.unmodifiable(segments.map(List<LatLng>.unmodifiable));
+  TrufiBolRouteApproach(
+    List<List<LatLng>> segments,
+    this.color, {
+    this.attribution,
+  }) : segments = List.unmodifiable(segments.map(List<LatLng>.unmodifiable));
 
   final List<List<LatLng>> segments;
   final String color;
+  final String? attribution;
 }
 
 /// Fail closed unless the entire planned leg identifies one ordered GTFS slice.
@@ -199,7 +203,11 @@ TrufiBolRouteApproach? clipTrufiBolApproach(
   if (current.isNotEmpty) segments.add(current);
   return segments.isEmpty
       ? reject('empty_approach')
-      : TrufiBolRouteApproach(segments, leg.routeColor);
+      : TrufiBolRouteApproach(
+          segments,
+          leg.routeColor,
+          attribution: geometry.attribution,
+        );
 }
 
 // Allow a shared endpoint, but never restore a crossing or a repeated road

@@ -394,7 +394,11 @@ class TrufiBolApproachProgress {
       final last = segments.last;
       remaining.add([last[last.length - 2], last.last]);
     }
-    _display = TrufiBolRouteApproach(remaining, original.color);
+    _display = TrufiBolRouteApproach(
+      remaining,
+      original.color,
+      attribution: original.attribution,
+    );
     return _display;
   }
 }

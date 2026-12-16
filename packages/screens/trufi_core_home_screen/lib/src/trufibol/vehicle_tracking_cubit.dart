@@ -74,6 +74,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   Timer? _gpsExpiry;
   bool _gpsActive = false;
   bool _gpsBusy = false;
+  bool _gpsPermanentFailure = false;
   int _gpsGeneration = 0;
   TrufiBolVehiclePosition? _publishedGpsPosition;
   TrufiBolVehiclePosition? gpsPosition;
@@ -89,7 +90,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
     _gpsTimer?.cancel();
     _gpsExpiry?.cancel();
     _publishGps();
-    if (value) _scheduleGps(Duration.zero);
+    if (value && !_gpsPermanentFailure) _scheduleGps(Duration.zero);
   }
 
   void _scheduleGps(Duration delay) {
@@ -110,6 +111,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
       );
       if (!_gpsActive || isClosed || generation != _gpsGeneration) return;
       gpsError = snapshot.refreshError;
+      _gpsPermanentFailure = _isPermanentGpsError(gpsError);
       final direction = switch (selection.line.direction) {
         'outbound' => 0,
         'return' => 1,
@@ -138,22 +140,35 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
     } on TrufiBolException catch (error) {
       if (_gpsActive && !isClosed && generation == _gpsGeneration) {
         gpsError = error;
+        _gpsPermanentFailure = _isPermanentGpsError(error);
         _publishGps();
       }
     } finally {
       _gpsBusy = false;
-      if (_gpsActive && !isClosed && generation == _gpsGeneration) {
+      if (_gpsActive &&
+          !isClosed &&
+          generation == _gpsGeneration &&
+          !_gpsPermanentFailure) {
         final retry = gpsError?.retryAt?.difference(clock());
         _scheduleGps(
           retry != null && retry > const Duration(seconds: 20)
               ? retry
               : const Duration(seconds: 20),
         );
-      } else if (_gpsActive && !isClosed) {
+      } else if (_gpsActive &&
+          !isClosed &&
+          generation != _gpsGeneration &&
+          !_gpsPermanentFailure) {
         _scheduleGps(Duration.zero);
       }
     }
   }
+
+  bool _isPermanentGpsError(TrufiBolException? error) =>
+      error != null &&
+      (error.kind == TrufiBolErrorKind.invalidRequest ||
+          error.kind == TrufiBolErrorKind.unauthorized ||
+          error.kind == TrufiBolErrorKind.notFound);
 
   void _publishGps() {
     _gpsExpiry?.cancel();
@@ -224,6 +239,15 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
         _observe(_source!.state);
       });
     }
+  }
+
+  /// Explicit user retry after the conditions behind a permanent GPS error change.
+  Future<void> refreshTracking() {
+    if (_gpsActive && _gpsPermanentFailure) {
+      _gpsPermanentFailure = false;
+      _scheduleGps(Duration.zero);
+    }
+    return refresh();
   }
 
   @override

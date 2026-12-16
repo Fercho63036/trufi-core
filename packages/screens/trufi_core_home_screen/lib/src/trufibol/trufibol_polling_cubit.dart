@@ -65,6 +65,11 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
 
   void _resume() {
     if (_busy) return;
+    if (state.error?.kind == TrufiBolErrorKind.invalidRequest ||
+        state.error?.kind == TrufiBolErrorKind.notFound ||
+        state.error?.kind == TrufiBolErrorKind.disposed) {
+      return;
+    }
     if (_nextPollAt == null || !clock().isBefore(_nextPollAt!)) {
       unawaited(refresh());
     } else {

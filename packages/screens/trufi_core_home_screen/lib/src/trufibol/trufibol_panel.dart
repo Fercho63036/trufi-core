@@ -280,6 +280,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
               .toList();
           if (candidates.length == 1) {
             final candidate = TrufiBolRouteGeometry(
+              attribution: response.data.attribution,
               points: [
                 for (final point in candidates.single.points)
                   LatLng(point.$2, point.$1),
@@ -569,7 +570,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                     state.authorizationRequired ||
                     _authorizationRequired
                 ? null
-                : (_tracking?.refresh ??
+                : (_tracking?.refreshTracking ??
                       widget.itineraryDepartures?.refresh ??
                       _nearby.refresh),
             icon: const Icon(Icons.refresh),

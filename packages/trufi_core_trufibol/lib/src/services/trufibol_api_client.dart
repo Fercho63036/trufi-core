@@ -20,6 +20,10 @@ enum TrufiBolEndpoint {
 
 class TrufiBolApiClient {
   static final _consumerKey = RegExp(r'^tt_[0-9a-fA-F]{40}$');
+  static final _credentialInUrl = RegExp(
+    r'(?:tt|tb)_[0-9a-fA-F]{40}',
+    caseSensitive: false,
+  );
   TrufiBolApiClient({
     required this.config,
     http.Client? httpClient,
@@ -74,6 +78,40 @@ class TrufiBolApiClient {
     )) {
       throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
     }
+    final normalized = Map<String, String>.from(parameters);
+    if (endpoint == TrufiBolEndpoint.departures ||
+        normalized.containsKey('lat') ||
+        normalized.containsKey('lon')) {
+      final lat = double.tryParse(normalized['lat'] ?? '');
+      final lon = double.tryParse(normalized['lon'] ?? '');
+      if (lat == null ||
+          lon == null ||
+          !lat.isFinite ||
+          !lon.isFinite ||
+          lat < -90 ||
+          lat > 90 ||
+          lon < -180 ||
+          lon > 180) {
+        throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+      }
+    }
+    if (endpoint == TrufiBolEndpoint.departures &&
+        normalized.containsKey('radius')) {
+      final radius = int.tryParse(normalized['radius']!);
+      if (radius == null) {
+        throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+      }
+      normalized['radius'] = '${radius.clamp(50, 1000)}';
+    }
+    final basePath = config.baseUri.path.replaceFirst(RegExp(r'/$'), '');
+    final uri = config.baseUri.replace(
+      path: '$basePath/${endpoint.path}',
+      queryParameters: normalized.isEmpty ? null : normalized,
+    );
+    if (uri.toString().length > 2048 ||
+        _credentialInUrl.hasMatch(Uri.decodeComponent(uri.toString()))) {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+    }
     final private = endpoint != TrufiBolEndpoint.routes;
     final credential = private ? apiKey ?? await resolveAuthorization() : null;
     if (private &&
@@ -85,7 +123,7 @@ class TrufiBolApiClient {
       credential,
       endpoint.path,
     ]);
-    final guardParams = Map<String, String>.from(parameters);
+    final guardParams = Map<String, String>.from(normalized);
     if (endpoint == TrufiBolEndpoint.departures) {
       for (final key in ['lat', 'lon']) {
         final value = double.tryParse(guardParams[key] ?? '');
@@ -114,11 +152,6 @@ class TrufiBolApiClient {
           TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
           TrufiBolEndpoint.notices => const Duration(seconds: 60),
         },
-      );
-      final basePath = config.baseUri.path.replaceFirst(RegExp(r'/$'), '');
-      final uri = config.baseUri.replace(
-        path: '$basePath/${endpoint.path}',
-        queryParameters: parameters.isEmpty ? null : parameters,
       );
       final abort = Completer<void>();
       _aborts.add(abort);
@@ -162,7 +195,7 @@ class TrufiBolApiClient {
             );
           }
           final kind = switch (status) {
-            400 => TrufiBolErrorKind.invalidRequest,
+            400 || 405 || 414 => TrufiBolErrorKind.invalidRequest,
             404 => TrufiBolErrorKind.notFound,
             >= 500 => TrufiBolErrorKind.server,
             _ => TrufiBolErrorKind.invalidResponse,

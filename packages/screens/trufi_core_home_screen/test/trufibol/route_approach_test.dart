@@ -32,6 +32,16 @@ TrufiBolRouteApproach? clip(List<LatLng> shape, List<LatLng> planned) =>
     );
 
 void main() {
+  test('preserves GeoJSON attribution on the selected approach', () {
+    final result = clipTrufiBolApproach(
+      TrufiBolRouteGeometry(
+        points: [p(0), p(400)],
+        attribution: '© OpenStreetMap contributors (ODbL)',
+      ),
+      leg([p(100), p(300)]),
+    );
+    expect(result?.attribution, '© OpenStreetMap contributors (ODbL)');
+  });
   test('reports a typed reason for rejected geometry', () {
     String? reason;
     final result = clipTrufiBolApproach(

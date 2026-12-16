@@ -8,6 +8,31 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'fakes.dart';
 
 void main() {
+  for (final status in [405, 414]) {
+    test('permanent HTTP $status does not resume automatically', () {
+      fakeAsync((time) {
+        DateTime now() => fixtureTime.add(time.elapsed);
+        final repo = FakeTrufiBolRepository()..now = now;
+        repo.onDeparture = (_) async => throw TrufiBolException(
+          TrufiBolErrorKind.invalidRequest,
+          statusCode: status,
+        );
+        final cubit = NearbyDeparturesCubit(configFor(repo, clock: now));
+        cubit.setOrigin(0, 0);
+        cubit.setActive(true);
+        time.flushMicrotasks();
+        time.elapse(const Duration(minutes: 1));
+        cubit.setActive(false);
+        cubit.setActive(true);
+        time.flushMicrotasks();
+        expect(repo.calls, hasLength(1));
+        cubit.refresh();
+        time.flushMicrotasks();
+        expect(repo.calls, hasLength(2));
+        cubit.close();
+      });
+    });
+  }
   test(
     'arrivals refresh at expiry and wait for a slow response without duplicates',
     () {

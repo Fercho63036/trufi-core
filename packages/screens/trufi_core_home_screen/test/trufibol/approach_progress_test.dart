@@ -18,6 +18,17 @@ TrufiBolVehiclePosition gps(double x, int second, [double y = 0]) =>
 double x(LatLng p) => p.longitude * 111195;
 
 void main() {
+  test('preserves route attribution while showing GPS progress', () {
+    final original = TrufiBolRouteApproach(
+      [
+        [p(0), p(120)],
+      ],
+      '',
+      attribution: '© OpenStreetMap contributors (ODbL)',
+    );
+    final progress = TrufiBolApproachProgress(original);
+    expect(progress.display(gps(50, 1))?.attribution, original.attribution);
+  });
   test('expired progress cannot be refreshed by a tolerated backward fix', () {
     final original = TrufiBolRouteApproach([
       [p(0), p(120)],

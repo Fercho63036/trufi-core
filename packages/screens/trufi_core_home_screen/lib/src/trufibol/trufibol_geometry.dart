@@ -6,11 +6,15 @@ import 'cochabamba_trufibol_identity.dart';
 
 /// A static route, never a vehicle position or a walking itinerary.
 class TrufiBolRouteGeometry {
-  TrufiBolRouteGeometry({required List<LatLng> points, this.color})
-    : points = List.unmodifiable(points);
+  TrufiBolRouteGeometry({
+    required List<LatLng> points,
+    this.color,
+    this.attribution,
+  }) : points = List.unmodifiable(points);
 
   final List<LatLng> points;
   final String? color;
+  final String? attribution;
 }
 
 abstract interface class TrufiBolGeometryResolver {
