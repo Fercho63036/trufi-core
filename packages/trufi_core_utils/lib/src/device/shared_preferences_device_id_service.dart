@@ -14,24 +14,45 @@ class SharedPreferencesDeviceIdService implements DeviceIdService {
   static const String _prefsKey = 'trufi.device_id';
 
   String? _cached;
-  Future<String>? _pending;
+  // All instances in this isolate share the first load, avoiding competing
+  // writes when several services request an ID during startup.
+  static Future<String>? _pending;
+  static String? _unconfirmedId;
 
   @override
   Future<String> getDeviceId() {
     if (_cached != null) return Future.value(_cached);
-    return _pending ??= _load();
+    final pending = _pending ??= _load();
+    return pending.then((id) {
+      _cached = id;
+      return id;
+    });
   }
 
-  Future<String> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    var id = prefs.getString(_prefsKey);
-    if (id == null || id.isEmpty) {
-      id = _generateUuidV4();
-      await prefs.setString(_prefsKey, id);
+  static Future<String> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_unconfirmedId != null) {
+        if (!await prefs.setString(_prefsKey, _unconfirmedId!)) {
+          throw StateError('Unable to persist device ID');
+        }
+        final id = _unconfirmedId!;
+        _unconfirmedId = null;
+        return id;
+      }
+      var id = prefs.getString(_prefsKey);
+      if (id == null || id.isEmpty) {
+        id = _generateUuidV4();
+        _unconfirmedId = id;
+        if (!await prefs.setString(_prefsKey, id)) {
+          throw StateError('Unable to persist device ID');
+        }
+        _unconfirmedId = null;
+      }
+      return id;
+    } finally {
+      _pending = null;
     }
-    _cached = id;
-    _pending = null;
-    return id;
   }
 
   static String _generateUuidV4() {
