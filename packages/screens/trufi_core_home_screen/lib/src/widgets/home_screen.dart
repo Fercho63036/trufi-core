@@ -57,6 +57,11 @@ class HomeScreen extends StatefulWidget {
   /// Null preserves existing behavior. Services remain owned by the host.
   final HomeScreenTrufiBolConfig? trufiBol;
 
+  /// Host-controlled arrivals activity, independent of notices, mailbox and
+  /// pending ratings. False also suppresses arrivals for restored itineraries.
+  /// A valid itinerary and config.departuresEnabled are still required.
+  final bool trufiBolArrivalsActive;
+
   /// Callback when itinerary details are requested.
   final void Function(routing.Itinerary itinerary)? onItineraryDetails;
 
@@ -83,6 +88,7 @@ class HomeScreen extends StatefulWidget {
     required this.onMenuPressed,
     required this.config,
     this.trufiBol,
+    this.trufiBolArrivalsActive = true,
     this.onItineraryDetails,
     this.onStartNavigation,
     this.onRouteTap,
@@ -134,6 +140,9 @@ class _HomeScreenState extends State<HomeScreen>
   PendingTripRating? _pendingRating;
   bool _ratingOpening = false;
   bool _ratingLoaded = false;
+  bool _ratingOffered = false;
+  Future<void>? _ratingRead;
+  ModalRoute<void>? _ratingRoute;
   ItineraryDeparturesCubit? _itineraryDepartures;
   DepartureV2Cubit? _departuresV2;
   AlternativesPreparation? _v2Alternatives;
@@ -143,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen>
     final repository = config?.repository;
     final resolver = config?.effectiveItineraryResolver;
     if (config == null ||
+        !widget.trufiBolArrivalsActive ||
         !config.departuresEnabled ||
         repository is! TrufiBolDeparturesV2Repository ||
         resolver == null) {
@@ -233,6 +243,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     _trufiBolQueryKey = key;
     if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
+    _applyItineraryActivity();
     if (selected == null || from == null) {
       _departuresV2?.cancel();
     } else {
@@ -245,7 +256,6 @@ class _HomeScreenState extends State<HomeScreen>
             Future<void>.value(),
       );
     }
-    _applyItineraryActivity();
   }
 
   Widget _buildItineraryArrivals(routing.Itinerary itinerary) {
@@ -269,10 +279,26 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.trufiBol, widget.trufiBol)) {
+    final configChanged = !identical(oldWidget.trufiBol, widget.trufiBol);
+    final arrivalsChanged =
+        oldWidget.trufiBolArrivalsActive != widget.trufiBolArrivalsActive;
+    if (configChanged) {
       _closeMailbox();
       if (_trufiBolOpen) _closeTrufiBol();
+      if (!identical(
+        oldWidget.trufiBol?.repository,
+        widget.trufiBol?.repository,
+      )) {
+        _closeRating();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_restorePendingRating());
+      });
+    }
+    if (configChanged || arrivalsChanged) {
+      if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
       unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
+      _itineraryDepartures = null;
       unawaited(_departuresV2?.close() ?? Future<void>.value());
       _v2Alternatives?.dispose();
       _departuresV2 = null;
@@ -347,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
       _syncVehicleEtas(context.read<RoutePlannerCubit>().state);
       _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
-      _restorePendingRating();
+      unawaited(_restorePendingRating());
     });
   }
 
@@ -787,6 +813,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     _closeMailbox();
+    _closeRating();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
     unawaited(_departuresV2?.close() ?? Future<void>.value());
@@ -2317,8 +2344,17 @@ class _HomeScreenState extends State<HomeScreen>
     return hide(child);
   }
 
-  Future<void> _restorePendingRating() async {
-    if (widget.trufiBol?.repository is! TrufiBolMailboxRepository) return;
+  bool get _ratingAvailable =>
+      widget.trufiBol?.repository is TrufiBolMailboxRepository;
+
+  Future<void> _loadPendingRating() {
+    if (_ratingLoaded || !_ratingAvailable) return Future<void>.value();
+    return _ratingRead ??= _readPendingRating().whenComplete(() {
+      _ratingRead = null;
+    });
+  }
+
+  Future<void> _readPendingRating() async {
     try {
       final pending = await _ratingStore.read();
       if (!mounted) return;
@@ -2326,17 +2362,24 @@ class _HomeScreenState extends State<HomeScreen>
         _pendingRating = pending;
         _ratingLoaded = true;
       });
-      if (pending != null) await _openPendingRating();
     } catch (_) {
       if (mounted) setState(() => _ratingLoaded = false);
     }
   }
 
+  Future<void> _restorePendingRating() async {
+    if (!_ratingAvailable) return;
+    await _loadPendingRating();
+    if (mounted && _ratingAvailable && !_ratingOffered) {
+      await _openPendingRating();
+    }
+  }
+
   Future<void> _completeTrip(DepartureV2VehicleSelection selection) async {
-    if (_ratingOpening) return;
-    if (!_ratingLoaded) {
-      await _restorePendingRating();
-      if (!mounted || !_ratingLoaded) return;
+    if (_ratingOpening || !_ratingAvailable) return;
+    await _loadPendingRating();
+    if (!mounted || !_ratingLoaded || _ratingOpening || !_ratingAvailable) {
+      return;
     }
     if (_pendingRating != null) {
       await _openPendingRating();
@@ -2383,6 +2426,7 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
     _ratingOpening = true;
+    _ratingOffered = true;
     try {
       await showModalBottomSheet<void>(
         context: context,
@@ -2390,18 +2434,36 @@ class _HomeScreenState extends State<HomeScreen>
         isDismissible: false,
         enableDrag: false,
         useSafeArea: true,
-        builder: (_) => TripRatingPanel(
-          repository: repository as TrufiBolMailboxRepository,
-          clock: config.clock,
-          pending: pending,
-          store: _ratingStore,
-          onChanged: (value) {
-            if (mounted) setState(() => _pendingRating = value);
-          },
-        ),
+        builder: (context) {
+          _ratingRoute = ModalRoute.of<void>(context);
+          if (!mounted || !identical(widget.trufiBol?.repository, repository)) {
+            _closeRating();
+            return const SizedBox.shrink();
+          }
+          return TripRatingPanel(
+            repository: repository as TrufiBolMailboxRepository,
+            clock: config.clock,
+            pending: pending,
+            store: _ratingStore,
+            onChanged: (value) {
+              if (mounted) setState(() => _pendingRating = value);
+            },
+          );
+        },
       );
     } finally {
+      _ratingRoute = null;
       _ratingOpening = false;
+    }
+  }
+
+  void _closeRating() {
+    final route = _ratingRoute;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 

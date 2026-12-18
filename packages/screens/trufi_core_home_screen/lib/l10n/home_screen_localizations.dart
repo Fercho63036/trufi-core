@@ -1363,6 +1363,12 @@ abstract class HomeScreenLocalizations {
   /// **'Recenter waiting point'**
   String get trufiBolRecenter;
 
+  /// No description provided for @trufiBolNoticesReferencePoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Notices for the reference location'**
+  String get trufiBolNoticesReferencePoint;
+
   /// No description provided for @trufiBolNoticesError.
   ///
   /// In en, this message translates to:

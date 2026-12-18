@@ -256,6 +256,8 @@ Future<MapMoves> pumpHome(
   RoutePlannerCubit cubit, {
   HomeScreenConfig config = const HomeScreenConfig(),
   HomeScreenTrufiBolConfig? trufiBol,
+  ValueNotifier<({HomeScreenTrufiBolConfig? config, bool arrivalsActive})>?
+  trufiBolState,
   void Function(routing.Itinerary)? onStartNavigation,
   Locale? locale,
   bool dark = false,
@@ -275,6 +277,17 @@ Future<MapMoves> pumpHome(
     defaultCenter: defaultCenter,
     defaultZoom: defaultZoom,
   );
+  Widget home(HomeScreenTrufiBolConfig? integration, bool arrivalsActive) =>
+      HomeScreen(
+        onMenuPressed: () {},
+        config: config,
+        trufiBol: integration,
+        trufiBolArrivalsActive: arrivalsActive,
+        onStartNavigation: onStartNavigation == null
+            ? null
+            : (context, itinerary, locationService) =>
+                  onStartNavigation(itinerary),
+      );
   await tester.pumpWidget(
     MultiProvider(
       providers: [
@@ -297,15 +310,13 @@ Future<MapMoves> pumpHome(
           routing.RoutingLocalizations.delegate,
         ],
         supportedLocales: HomeScreenLocalizations.supportedLocales,
-        home: HomeScreen(
-          onMenuPressed: () {},
-          config: config,
-          trufiBol: trufiBol,
-          onStartNavigation: onStartNavigation == null
-              ? null
-              : (context, itinerary, locationService) =>
-                    onStartNavigation(itinerary),
-        ),
+        home: trufiBolState == null
+            ? home(trufiBol, true)
+            : ValueListenableBuilder(
+                valueListenable: trufiBolState,
+                builder: (_, state, _) =>
+                    home(state.config, state.arrivalsActive),
+              ),
       ),
     ),
   );

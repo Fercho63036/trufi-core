@@ -9,10 +9,14 @@ class LocationResult {
   final double longitude;
   final double? accuracy;
 
+  /// Capture time reported by the platform, when available.
+  final DateTime? timestamp;
+
   const LocationResult({
     required this.latitude,
     required this.longitude,
     this.accuracy,
+    this.timestamp,
   });
 
   @override
@@ -153,6 +157,7 @@ class LocationService extends ChangeNotifier {
         latitude: position.latitude,
         longitude: position.longitude,
         accuracy: position.accuracy,
+        timestamp: position.timestamp,
       );
     } catch (e) {
       throw LocationServiceException('Failed to get location: $e');
@@ -179,6 +184,7 @@ class LocationService extends ChangeNotifier {
         latitude: position.latitude,
         longitude: position.longitude,
         accuracy: position.accuracy,
+        timestamp: position.timestamp,
       );
     } catch (e) {
       return null;
@@ -240,16 +246,16 @@ class LocationService extends ChangeNotifier {
         distanceFilter: distanceFilter,
       );
 
-      _positionStreamSubscription =
-          _platform.getPositionStream(
-            locationSettings: locationSettings,
-          ).listen(
+      _positionStreamSubscription = _platform
+          .getPositionStream(locationSettings: locationSettings)
+          .listen(
             (Position position) {
               _lastKnownPosition = position;
               _currentLocation = LocationResult(
                 latitude: position.latitude,
                 longitude: position.longitude,
                 accuracy: position.accuracy,
+                timestamp: position.timestamp,
               );
               _safeNotifyListeners();
             },
@@ -277,6 +283,7 @@ class LocationService extends ChangeNotifier {
           latitude: initialPosition.latitude,
           longitude: initialPosition.longitude,
           accuracy: initialPosition.accuracy,
+          timestamp: initialPosition.timestamp,
         );
         _safeNotifyListeners();
       } catch (_) {

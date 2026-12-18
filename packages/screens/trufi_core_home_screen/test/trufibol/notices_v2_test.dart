@@ -65,14 +65,20 @@ void main() {
         expect(repo.noticeV2Calls, [-17]);
         repo.pending.first.complete(snapshot(response('Anterior')));
         time.flushMicrotasks();
-        expect(repo.noticeV2Calls, [-17, -18]);
+        expect(repo.noticeV2Calls, [-17]);
         expect(cubit.state.snapshot, isNull);
+        time.elapse(const Duration(seconds: 59));
+        expect(repo.noticeV2Calls, [-17]);
+        time.elapse(const Duration(seconds: 1));
+        expect(repo.noticeV2Calls, [-17, -18]);
         cubit.setActive(false);
         repo.pending.last.complete(snapshot(response('Suspendido')));
         time.flushMicrotasks();
         expect(cubit.state.snapshot, isNull);
         cubit.setActive(true);
         time.flushMicrotasks();
+        expect(repo.noticeV2Calls, [-17, -18]);
+        time.elapse(const Duration(seconds: 60));
         expect(repo.noticeV2Calls, [-17, -18, -18]);
         repo.pending.last.complete(snapshot(response('Actual')));
         time.flushMicrotasks();
@@ -82,6 +88,39 @@ void main() {
       });
     },
   );
+  test('point changes preserve Retry-After and manual refresh interval', () {
+    fakeAsync((time) {
+      final repo = V2Repository();
+      final cubit = TrufiBolNoticesV2Cubit(
+        configFor(repo, clock: () => fixtureTime.add(time.elapsed)),
+      );
+      cubit.setPoint(-17, -66);
+      cubit.setActive(true);
+      cubit.setPoint(-18, -66);
+      repo.pending.first.completeError(
+        TrufiBolException(
+          TrufiBolErrorKind.rateLimited,
+          retryAt: fixtureTime.add(const Duration(seconds: 90)),
+        ),
+      );
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 60));
+      cubit.refresh();
+      cubit.setPoint(-19, -66);
+      expect(repo.noticeV2Calls, [-17]);
+      time.elapse(const Duration(seconds: 29));
+      expect(repo.noticeV2Calls, [-17]);
+      time.elapse(const Duration(seconds: 1));
+      expect(repo.noticeV2Calls, [-17, -19]);
+      repo.pending.last.complete(snapshot(response('Nuevo')));
+      time.flushMicrotasks();
+      expect(cubit.state.snapshot!.data.municipio!.name, 'Nuevo');
+      cubit.refresh();
+      expect(repo.noticeV2Calls, [-17, -19]);
+      cubit.close();
+      time.flushMicrotasks();
+    });
+  });
   testWidgets('shows a point-free notice and Bolivia inclusive end date', (
     tester,
   ) async {

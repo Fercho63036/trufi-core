@@ -73,12 +73,24 @@ class FakeLocation extends LocationService {
   LocationResult? current;
   @override
   LocationResult? get currentLocation => current;
+  int permissionRequests = 0;
+  void updateFix(LocationResult? value) {
+    current = value;
+    notifyListeners();
+  }
+
+  @override
+  LocationPermissionStatus get lastPermissionStatus => permission;
   bool failed = false;
   bool disposed = false;
   @override
   Future<LocationPermissionStatus> checkPermission() async => permission;
   @override
-  Future<LocationPermissionStatus> requestPermission() async => permission;
+  Future<LocationPermissionStatus> requestPermission() async {
+    permissionRequests++;
+    return permission;
+  }
+
   @override
   Future<LocationResult?> getCurrentLocation({
     dynamic accuracy,
@@ -641,9 +653,15 @@ void main() {
 
   for (final scenario in [
     (
-      name: 'selected origin',
+      name: 'GPS despite selected origin',
       origin: const LatLng(-16, -64),
       gps: true,
+      expected: (lat: -18.0, lon: -65.0),
+    ),
+    (
+      name: 'selected origin without GPS',
+      origin: const LatLng(-16, -64),
+      gps: false,
       expected: (lat: -16.0, lon: -64.0),
     ),
     (
@@ -665,7 +683,11 @@ void main() {
       final repo = WidgetNoticesV2Repository();
       final location = FakeLocation()
         ..current = scenario.gps
-            ? const LocationResult(latitude: -18, longitude: -65)
+            ? LocationResult(
+                latitude: -18,
+                longitude: -65,
+                timestamp: fixtureTime,
+              )
             : null;
       await pumpPanel(
         tester,
@@ -681,6 +703,200 @@ void main() {
       await removePanel(tester);
     });
   }
+
+  testWidgets('interurban notices follow small and large passenger movements', (
+    tester,
+  ) async {
+    final start = tester.binding.clock.now();
+    DateTime now() =>
+        fixtureTime.add(tester.binding.clock.now().difference(start));
+    final repo = WidgetNoticesV2Repository()..now = now;
+    final location = FakeLocation();
+    List<TrufiLayer> layers = [];
+    List<LatLng> noticeMarkers() => [
+      for (final layer in layers)
+        if (layer.id == 'trufibol-notices')
+          for (final marker in layer.markers) marker.position,
+    ];
+    LocationResult fix(double lat) =>
+        LocationResult(latitude: lat, longitude: -66.15, timestamp: now());
+    location.current = fix(-17.39);
+    repo.onNoticesV2 = () async {
+      final lat = repo.v2Calls.last.lat;
+      final municipality = lat == -17.39
+          ? 'Municipio A'
+          : lat == -17.395
+          ? 'Municipio B'
+          : 'Municipio C';
+      return snapshot(
+        NoticesV2Response.fromJson({
+          'ok': true,
+          'time': now().toIso8601String(),
+          'municipio': {
+            'id': lat == -17.39
+                ? 1
+                : lat == -17.395
+                ? 2
+                : 3,
+            'name': municipality,
+          },
+          'avisos': [
+            {
+              'id': 1,
+              'kind': 'mensaje',
+              'kind_label': 'Mensaje',
+              'title': 'Aviso $municipality',
+              'place': null,
+              'text': null,
+              'from': '2026-12-14',
+              'to': null,
+              'active': true,
+              'authority': municipality,
+              'lat': lat,
+              'lon': -66.15,
+              'distance_m': 0,
+            },
+          ],
+        }),
+        at: now(),
+        ttl: const Duration(seconds: 60),
+      );
+    };
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        clock: now,
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+      ),
+      location: location,
+      onLayers: (value) => layers = value,
+      noticesOrigin: const LatLng(-16, -64),
+    );
+    expect(repo.v2Calls.single.lat, -17.39);
+    expect(find.text('Aviso Municipio A'), findsOneWidget);
+    expect(noticeMarkers(), [const LatLng(-17.39, -66.15)]);
+    location.updateFix(fix(-17.395)); // about 556 m, crossing a boundary
+    await tester.pump(const Duration(seconds: 30));
+    expect(repo.v2Calls, hasLength(1));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls.last.lat, -17.395);
+    expect(find.text('Aviso Municipio A'), findsNothing);
+    expect(find.text('Aviso Municipio B'), findsOneWidget);
+    expect(noticeMarkers(), [const LatLng(-17.395, -66.15)]);
+    location.updateFix(fix(-17.42)); // more than 1 km
+    await tester.pumpAndSettle();
+    expect(find.text('Aviso Municipio B'), findsNothing);
+    expect(noticeMarkers(), isEmpty);
+    expect(repo.v2Calls, hasLength(2));
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls.map((call) => call.lat), [-17.39, -17.395, -17.42]);
+    expect(find.text('Aviso Municipio C'), findsOneWidget);
+    expect(noticeMarkers(), [const LatLng(-17.42, -66.15)]);
+    location.permission = LocationPermissionStatus.denied;
+    location.updateFix(fix(-17.43));
+    await tester.pumpAndSettle();
+    expect(find.text('Aviso Municipio C'), findsNothing);
+    expect(noticeMarkers(), isEmpty);
+    expect(find.text('Location temporarily unavailable'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 60));
+    expect(repo.v2Calls, hasLength(3));
+    expect(location.permissionRequests, 0);
+    await removePanel(tester);
+  });
+
+  testWidgets('stale GPS expires and denied GPS uses labelled reference only', (
+    tester,
+  ) async {
+    final start = tester.binding.clock.now();
+    DateTime now() =>
+        fixtureTime.add(tester.binding.clock.now().difference(start));
+    final repo = WidgetNoticesV2Repository()..now = now;
+    final location = FakeLocation()
+      ..permission = LocationPermissionStatus.denied;
+    location.current = LocationResult(
+      latitude: -18,
+      longitude: -65,
+      timestamp: now(),
+    );
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        clock: now,
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+      ),
+      location: location,
+    );
+    expect(repo.v2Calls.single.lat, -17.39);
+    expect(find.text('Notices for the reference location'), findsOneWidget);
+    location.permission = LocationPermissionStatus.granted;
+    location.updateFix(
+      LocationResult(
+        latitude: -18,
+        longitude: -65,
+        timestamp: now().subtract(const Duration(seconds: 5)),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls.last.lat, -18);
+    expect(find.text('Notices for the reference location'), findsNothing);
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls, hasLength(2));
+    expect(find.text('Location temporarily unavailable'), findsOneWidget);
+    expect(find.text('Cochabamba'), findsNothing);
+    expect(location.permissionRequests, 0);
+    await removePanel(tester);
+  });
+
+  testWidgets('notices pause and resume using the latest passenger position', (
+    tester,
+  ) async {
+    final start = tester.binding.clock.now();
+    DateTime now() =>
+        fixtureTime.add(tester.binding.clock.now().difference(start));
+    final repo = WidgetNoticesV2Repository()..now = now;
+    final location = FakeLocation()
+      ..current = LocationResult(
+        latitude: -17.39,
+        longitude: -66.15,
+        timestamp: now(),
+      );
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        clock: now,
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+      ),
+      location: location,
+      noticesOrigin: const LatLng(-16, -64),
+    );
+    expect(repo.v2Calls.single.lat, -17.39);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 30));
+    location.updateFix(
+      LocationResult(latitude: -17.395, longitude: -66.15, timestamp: now()),
+    );
+    await tester.pump(const Duration(seconds: 15));
+    expect(repo.v2Calls, hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Cochabamba'), findsNothing);
+    expect(repo.v2Calls, hasLength(1));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls.map((call) => call.lat), [-17.39, -17.395]);
+    expect(location.permissionRequests, 0);
+    await removePanel(tester);
+  });
 
   testWidgets('V2 notice markers exclude missing and invalid coordinates', (
     tester,

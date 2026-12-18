@@ -761,6 +761,9 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
   String get trufiBolRecenter => 'Wartepunkt zentrieren';
 
   @override
+  String get trufiBolNoticesReferencePoint => 'Hinweise für den Referenzort';
+
+  @override
   String get trufiBolNoticesError =>
       'Hinweise konnten nicht aktualisiert werden.';
 

@@ -70,8 +70,15 @@ void main() {
         }),
         throwsA(errorKind(TrufiBolErrorKind.rateLimited)),
       );
-      now = now.add(const Duration(seconds: 60));
-      await repo.getNoticesV2(lat: -17.4, lon: -66.1);
+      now = now.add(const Duration(seconds: 59));
+      await expectLater(
+        repo.getNoticesV2(lat: -17.405, lon: -66.1),
+        throwsA(errorKind(TrufiBolErrorKind.rateLimited)),
+      );
+      expect(requests.length, 1);
+      now = now.add(const Duration(seconds: 1));
+      await repo.getNoticesV2(lat: -17.405, lon: -66.1);
+      expect(requests.last.url.queryParameters['lat'], '-17.405');
       expect(requests.length, 2);
     },
   );

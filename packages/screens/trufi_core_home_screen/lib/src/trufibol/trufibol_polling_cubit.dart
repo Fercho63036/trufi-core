@@ -39,6 +39,21 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
   bool _busy = false;
   int _generation = 0;
   DateTime? _nextPollAt;
+  DateTime? _queryRetryAt;
+
+  /// Notices keep their interval even when the requested coordinates change.
+  bool get preserveQueryInterval => false;
+  bool get pollWithoutPoint => false;
+  Future<void>? prepareRefresh() => null;
+
+  void _rememberRetry(TrufiBolException? error) {
+    final retry = error?.retryAt;
+    if (preserveQueryInterval &&
+        retry != null &&
+        (_queryRetryAt == null || retry.isAfter(_queryRetryAt!))) {
+      _queryRetryAt = retry;
+    }
+  }
 
   bool get ready => true;
 
@@ -54,7 +69,19 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
   void setActive(bool value) {
     if (isClosed || _active == value) return;
     _active = value;
-    if (!value && invalidateOnPause) _generation++;
+    if (!value && invalidateOnPause) {
+      _generation++;
+      if (preserveQueryInterval && state.loading) {
+        emit(
+          TrufiBolLoadState(
+            snapshot: state.snapshot,
+            error: state.error,
+            stale: state.stale,
+            attempted: state.attempted,
+          ),
+        );
+      }
+    }
     _poll?.cancel();
     _expiry?.cancel();
     if (value) {
@@ -81,22 +108,36 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
   void resetQuery() {
     if (isClosed) return;
     _generation++;
-    _nextPollAt = null;
+    if (!preserveQueryInterval) _nextPollAt = null;
     _poll?.cancel();
     _expiry?.cancel();
-    emit(const TrufiBolLoadState());
+    emit(
+      TrufiBolLoadState(
+        error:
+            preserveQueryInterval &&
+                (state.authorizationRequired || state.error?.retryAt != null)
+            ? state.error
+            : null,
+      ),
+    );
     if (_active) _resume();
   }
 
   Future<void> refresh() async {
     if (isClosed ||
         !_active ||
-        !ready ||
+        (!ready && !pollWithoutPoint) ||
         _busy ||
         state.authorizationRequired) {
       return;
     }
-    final retryAt = state.error?.retryAt;
+    final retryAt = _queryRetryAt ?? state.error?.retryAt;
+    if (preserveQueryInterval &&
+        _nextPollAt != null &&
+        clock().isBefore(_nextPollAt!)) {
+      if (!(_poll?.isActive ?? false)) _schedule();
+      return;
+    }
     if (retryAt != null && clock().isBefore(retryAt)) {
       // A blocked manual tap must not postpone an already scheduled retry.
       if (!(_poll?.isActive ?? false)) _schedule();
@@ -104,6 +145,31 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
     }
     _poll?.cancel();
     _busy = true;
+    try {
+      final preparation = prepareRefresh();
+      if (preparation != null) await preparation;
+    } catch (_) {
+      _busy = false;
+      if (!isClosed && _active) {
+        emit(
+          const TrufiBolLoadState(
+            error: TrufiBolException(TrufiBolErrorKind.invalidResponse),
+            attempted: true,
+          ),
+        );
+        _nextPollAt = clock().add(interval);
+        _schedule();
+      }
+      return;
+    }
+    if (isClosed || !_active || !ready || state.authorizationRequired) {
+      _busy = false;
+      if (!isClosed && _active) {
+        if (!ready && pollWithoutPoint) _nextPollAt = clock().add(interval);
+        _schedule();
+      }
+      return;
+    }
     final generation = _generation;
     final previous = state.snapshot;
     final attempted = state.attempted;
@@ -118,6 +184,7 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
     );
     try {
       final snapshot = await read(refresh: attempted);
+      _rememberRetry(snapshot.refreshError);
       if (!_accept(generation)) return;
       received(snapshot);
       emit(
@@ -129,6 +196,7 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
         ),
       );
     } on TrufiBolException catch (error) {
+      _rememberRetry(error);
       if (!_accept(generation)) return;
       emit(
         TrufiBolLoadState(
@@ -152,8 +220,9 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
       _busy = false;
       // A lifecycle pause does not abandon the query. Account for its pending
       // attempt even while hidden, without starting another one. Only a query
-      // reset or close invalidates that reply and its polling deadline.
-      if (!isClosed && generation == _generation) {
+      // reset or close invalidates that reply. Notices retain the deadline
+      // across coordinate changes and lifecycle invalidation.
+      if (!isClosed && (generation == _generation || preserveQueryInterval)) {
         _nextPollAt = clock().add(interval);
         final snapshot = state.snapshot;
         if (refreshAtExpiry &&
@@ -165,7 +234,7 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
         }
       }
       if (!isClosed && _active) {
-        if (generation != _generation) {
+        if (generation != _generation && !preserveQueryInterval) {
           unawaited(refresh());
         } else {
           _updateExpiry();
@@ -182,8 +251,13 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
 
   void _schedule() {
     _poll?.cancel();
-    if (!_active || !ready || isClosed || state.authorizationRequired) return;
-    final retry = state.error?.retryAt;
+    if (!_active ||
+        (!ready && !pollWithoutPoint) ||
+        isClosed ||
+        state.authorizationRequired) {
+      return;
+    }
+    final retry = _queryRetryAt ?? state.error?.retryAt;
     var delay = _nextPollAt?.difference(clock()) ?? interval;
     if (delay.isNegative) delay = Duration.zero;
     if (retry != null && retry.difference(clock()) > delay) {

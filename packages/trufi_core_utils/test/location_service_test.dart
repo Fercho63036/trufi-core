@@ -151,6 +151,7 @@ void main() {
       expect(result!.latitude, 1);
       expect(result.longitude, 2);
       expect(result.accuracy, 7);
+      expect(result.timestamp, DateTime(2026, 1, 1));
     });
 
     test('propagates the provided timeout as timeLimit', () async {
@@ -345,6 +346,7 @@ void main() {
 
       expect(service.currentLocation?.latitude, 10);
       expect(service.currentLocation?.longitude, 20);
+      expect(service.currentLocation?.timestamp, DateTime(2026, 1, 1));
     });
   });
 

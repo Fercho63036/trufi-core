@@ -1048,6 +1048,7 @@
   "trufiBolStopWaiting": "Stop waiting",
   "trufiBolYouAreHere": "You are here",
   "trufiBolRecenter": "Recenter waiting point",
+  "trufiBolNoticesReferencePoint": "Notices for the reference location",
   "trufiBolNoticesError": "We could not update notices.",
   "trufiBolNoticesLoading": "Updating notices",
   "trufiBolNoticesStale": "Last available information",

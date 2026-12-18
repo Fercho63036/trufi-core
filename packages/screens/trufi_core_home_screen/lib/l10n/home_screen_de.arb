@@ -252,6 +252,7 @@
   "trufiBolStopWaiting": "Warten beenden",
   "trufiBolYouAreHere": "Du bist hier",
   "trufiBolRecenter": "Wartepunkt zentrieren",
+  "trufiBolNoticesReferencePoint": "Hinweise für den Referenzort",
   "trufiBolNoticesError": "Hinweise konnten nicht aktualisiert werden.",
   "trufiBolNoticesLoading": "Hinweise werden aktualisiert",
   "trufiBolNoticesStale": "Letzte verfügbare Informationen",

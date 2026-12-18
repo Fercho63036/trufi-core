@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trufi_core_home_screen/src/trufibol/pending_trip_rating.dart';
+import 'package:trufi_core_home_screen/src/trufibol/mailbox_v2_panel.dart';
+import 'package:trufi_core_home_screen/src/trufibol/notices_v2_panel.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trip_rating_panel.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_arrivals_v2.dart';
@@ -11,6 +13,7 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import '../support/home_harness.dart';
 import 'fakes.dart';
+import 'notices_v2_test.dart' show response;
 
 import 'alternatives_preparation_test.dart' show FakeId, FakeLocation;
 import 'departure_v2_cubit_test.dart' show FakeRepository;
@@ -19,6 +22,7 @@ import 'itinerary_integration_test.dart'
     show itinerary, transit, identityResolver;
 
 void main() {
+  installHomeTestDefaults();
   testWidgets('renders V2 results and expires without another request', (
     tester,
   ) async {
@@ -289,6 +293,231 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await planner.close();
   });
+  testWidgets('independent notices and mailbox at startup without a plan', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = _RatingIntegratedRepository();
+    final config = HomeScreenTrufiBolConfig(
+      repository: repo,
+      geometryResolver: identityResolver(),
+      notices: TrufiBolNoticesConfig(lat: -17, lon: -66),
+    );
+    final integration = ValueNotifier((
+      config: config as HomeScreenTrufiBolConfig?,
+      arrivalsActive: false,
+    ));
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository(),
+      requestService: ScriptedPlanService(),
+    );
+    await pumpHome(tester, planner, trufiBolState: integration);
+    expect(repo.callsV2, 0);
+    expect(repo.calls, isEmpty);
+    expect(repo.typesCalls, 0);
+    expect(repo.noticesCallsV2, 0);
+    expect(repo.routesCalls, 0);
+    final l10n = HomeScreenLocalizations.of(
+      tester.element(find.byType(HomeScreen)),
+    );
+    await tester.tap(find.byTooltip(l10n.trufiBolNotices));
+    await tester.pumpAndSettle();
+    expect(find.byType(TrufiBolNoticesV2Panel), findsOneWidget);
+    expect(repo.noticesCallsV2, 1);
+    integration.value = (config: config, arrivalsActive: true);
+    await tester.pumpAndSettle();
+    expect(find.byType(TrufiBolNoticesV2Panel), findsOneWidget);
+    expect(repo.callsV2, 0);
+    expect(repo.noticesCallsV2, 1);
+    await tester.tap(find.byTooltip(l10n.trufiBolClose));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Buzón del pasajero'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MailboxV2Panel), findsOneWidget);
+    expect(repo.typesCalls, 1);
+    integration.value = (config: config, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(MailboxV2Panel), findsOneWidget);
+    expect(repo.callsV2, 0);
+    expect(repo.calls, isEmpty);
+    expect(repo.sent, 0);
+    integration.value = (config: null, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(MailboxV2Panel), findsNothing);
+    expect(find.byTooltip('Buzón del pasajero'), findsNothing);
+    expect(find.byTooltip(l10n.trufiBolNotices), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    integration.dispose();
+    await planner.close();
+  });
+
+  testWidgets(
+    'late arrivals activation with restored selection keeps notices independent',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final repo = _RatingIntegratedRepository();
+      final trip = itinerary();
+      final next = itinerary(
+        legs: [
+          transit(ids: ['trip-b'], shapeId: 'shape-b'),
+        ],
+      );
+      final store = MemoryHomeRepository()
+        ..plan = routing.Plan(itineraries: [trip, next])
+        ..selected = trip
+        ..from = homeFrom
+        ..to = homeTo;
+      final planner = RoutePlannerCubit(
+        repository: store,
+        requestService: ScriptedPlanService(),
+      );
+      await planner.initialize();
+      final config = HomeScreenTrufiBolConfig(
+        repository: repo,
+        geometryResolver: identityResolver(),
+        notices: TrufiBolNoticesConfig(lat: -17, lon: -66),
+      );
+      final integration = ValueNotifier((
+        config: config as HomeScreenTrufiBolConfig?,
+        arrivalsActive: false,
+      ));
+      await pumpHome(tester, planner, trufiBolState: integration);
+      expect(repo.callsV2, 0);
+      expect(find.byType(ItineraryArrivalsV2), findsNothing);
+      final l10n = HomeScreenLocalizations.of(
+        tester.element(find.byType(HomeScreen)),
+      );
+      await tester.tap(find.byTooltip(l10n.trufiBolNotices));
+      await tester.pumpAndSettle();
+      final panel = tester.element(find.byType(TrufiBolPanel));
+      await planner.selectItinerary(next);
+      await tester.pumpAndSettle();
+      expect(tester.element(find.byType(TrufiBolPanel)), same(panel));
+      integration.value = (config: config, arrivalsActive: true);
+      await tester.pumpAndSettle();
+      expect(repo.callsV2, 1);
+      expect(tester.element(find.byType(TrufiBolPanel)), same(panel));
+      integration.value = (config: config, arrivalsActive: false);
+      await tester.pumpAndSettle();
+      expect(tester.element(find.byType(TrufiBolPanel)), same(panel));
+      await tester.pump(const Duration(seconds: 20));
+      expect(repo.callsV2, 1);
+      await tester.tap(find.byTooltip(l10n.trufiBolClose));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Buzón del pasajero'));
+      await tester.pumpAndSettle();
+      final mailbox = tester.element(find.byType(MailboxV2Panel));
+      await planner.selectItinerary(trip);
+      await tester.pumpAndSettle();
+      expect(tester.element(find.byType(MailboxV2Panel)), same(mailbox));
+      expect(repo.sent, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      integration.dispose();
+      await planner.close();
+    },
+  );
+
+  testWidgets('late integration restores pending once without planning', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    const pending = PendingTripRating(osm: 101, plate: 'PENDING');
+    await PendingTripRatingStore().write(pending);
+    final repo = _RatingIntegratedRepository();
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository(),
+      requestService: ScriptedPlanService(),
+    );
+    final integration = ValueNotifier((
+      config: null as HomeScreenTrufiBolConfig?,
+      arrivalsActive: false,
+    ));
+    await pumpHome(tester, planner, trufiBolState: integration);
+    expect(find.byType(TripRatingPanel), findsNothing);
+    expect(repo.typesCalls, 0);
+    final config = HomeScreenTrufiBolConfig(repository: repo);
+    integration.value = (config: config, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Matrícula PENDING · OSM 101'), findsOneWidget);
+    expect(repo.typesCalls, 1);
+    integration.value = (config: config, arrivalsActive: true);
+    await tester.pumpAndSettle();
+    expect(find.byType(TripRatingPanel), findsOneWidget);
+    expect(repo.typesCalls, 1);
+    await tester.tap(find.byTooltip('Calificar después'));
+    await tester.pumpAndSettle();
+    integration.value = (config: null, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Calificación pendiente'), findsNothing);
+    integration.value = (config: config, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(TripRatingPanel), findsNothing);
+    expect(find.byTooltip('Calificación pendiente'), findsOneWidget);
+    expect(repo.typesCalls, 1);
+    await tester.tap(find.byTooltip('Calificación pendiente'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TripRatingPanel), findsOneWidget);
+    integration.value = (config: null, arrivalsActive: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(TripRatingPanel), findsNothing);
+    expect(find.byTooltip('Calificación pendiente'), findsNothing);
+    expect((await PendingTripRatingStore().read())?.plate, 'PENDING');
+    expect(repo.callsV2, 0);
+    expect(repo.sent, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    integration.dispose();
+    await planner.close();
+  });
+  testWidgets(
+    'finishing another trip preserves a previously stored pending rating',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await PendingTripRatingStore().write(
+        const PendingTripRating(osm: 999, plate: 'OLDER', uncertain: true),
+      );
+      final repo = _RatingIntegratedRepository();
+      final trip = itinerary();
+      final planner = RoutePlannerCubit(
+        repository: MemoryHomeRepository()
+          ..plan = routing.Plan(itineraries: [trip])
+          ..selected = trip
+          ..from = homeFrom
+          ..to = homeTo,
+        requestService: ScriptedPlanService(),
+      );
+      await planner.initialize();
+      await pumpHome(
+        tester,
+        planner,
+        trufiBol: HomeScreenTrufiBolConfig(
+          repository: repo,
+          geometryResolver: identityResolver(),
+        ),
+      );
+      expect(find.text('Matrícula OLDER · OSM 999'), findsOneWidget);
+      expect(repo.typesCalls, 0);
+      await tester.tap(find.byTooltip('Calificar después'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ItineraryCard));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('View upcoming arrivals'));
+      await tester.tap(find.text('View upcoming arrivals'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wait for this vehicle'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Finalicé mi viaje'));
+      await tester.tap(find.text('Finalicé mi viaje'));
+      await tester.pumpAndSettle();
+      expect(find.text('Matrícula OLDER · OSM 999'), findsOneWidget);
+      final saved = await PendingTripRatingStore().read();
+      expect(saved?.osm, 999);
+      expect(saved?.plate, 'OLDER');
+      expect(saved?.uncertain, true);
+      expect(repo.sent, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await planner.close();
+    },
+  );
 }
 
 class _IntegratedRepository extends FakeTrufiBolRepository
@@ -342,10 +571,28 @@ class _IntegratedRepository extends FakeTrufiBolRepository
 }
 
 class _RatingIntegratedRepository extends _IntegratedRepository
-    implements TrufiBolMailboxRepository {
+    implements TrufiBolMailboxRepository, TrufiBolNoticesV2Repository {
   int sent = 0;
+  int typesCalls = 0;
+  int noticesCallsV2 = 0;
+
+  @override
+  Future<DataSnapshot<NoticesV2Response>> getNoticesV2({
+    required double lat,
+    required double lon,
+    bool refresh = false,
+  }) async {
+    noticesCallsV2++;
+    return snapshot(
+      response('Cochabamba'),
+      at: DateTime.now(),
+      ttl: const Duration(seconds: 60),
+    );
+  }
+
   @override
   Future<DataSnapshot<MailboxTypes>> getMailboxTypes() async {
+    typesCalls++;
     final now = DateTime.now();
     return DataSnapshot(
       fetchedAt: now,

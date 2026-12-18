@@ -107,9 +107,11 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         widget.initialNotices ||
         !widget.config.departuresEnabled;
     _nearby = NearbyDeparturesCubit(widget.config);
-    _notices = TrufiBolNoticesV2Cubit(widget.config);
+    _notices = TrufiBolNoticesV2Cubit(
+      widget.config,
+      updatePoint: _refreshNoticesPoint,
+    );
     widget.locationService.addListener(_updateNoticesPoint);
-    _updateNoticesPoint();
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -135,31 +137,90 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _syncV2Tracking();
   }
 
+  static const _noticeFixLifetime = Duration(seconds: 120);
   LatLng? _noticePoint;
   bool _noticeUsesGps = false;
+  bool _noticeUsedGps = false;
+  LocationPermissionStatus? _noticePermission;
+  Future<void>? _noticePermissionCheck;
+  Timer? _noticeFixExpiry;
 
-  void _updateNoticesPoint() {
-    final gps = widget.locationService.currentLocation;
+  Future<void> _refreshNoticesPoint() async {
+    await (_noticePermissionCheck ??= _checkNoticesPermission());
+    if (mounted && _notices.active) _updateNoticesPoint(force: true);
+  }
+
+  Future<void> _checkNoticesPermission() async {
+    final service = widget.locationService;
+    try {
+      final permission = await service.checkPermission().timeout(
+        const Duration(seconds: 5),
+      );
+      if (mounted && identical(service, widget.locationService)) {
+        _noticePermission = permission;
+      }
+    } catch (_) {
+      if (mounted && identical(service, widget.locationService)) {
+        _noticePermission = LocationPermissionStatus.denied;
+      }
+    } finally {
+      if (mounted && identical(service, widget.locationService)) {
+        _noticePermissionCheck = null;
+      }
+    }
+  }
+
+  void _updateNoticesPoint({bool force = false}) {
+    if (!_notices.active) return;
+    _noticeFixExpiry?.cancel();
+    final service = widget.locationService;
+    final gps = service.currentLocation;
+    final timestamp = gps?.timestamp;
+    final now = widget.config.clock();
+    final checkedPermission = service.lastPermissionStatus;
+    final permission =
+        checkedPermission != null &&
+            checkedPermission != LocationPermissionStatus.granted
+        ? checkedPermission
+        : _noticePermission ?? checkedPermission;
+    final useGps =
+        permission == LocationPermissionStatus.granted &&
+        gps != null &&
+        timestamp != null &&
+        !timestamp.isAfter(now) &&
+        now.difference(timestamp) < _noticeFixLifetime &&
+        validTrufiBolCoordinates(gps.latitude, gps.longitude);
     final area = widget.config.notices;
-    final useGps = widget.noticesOrigin == null && gps != null;
-    final point =
-        widget.noticesOrigin ??
-        (gps == null ? null : LatLng(gps.latitude, gps.longitude)) ??
-        (area?.lat == null ? null : LatLng(area!.lat!, area.lon!));
+    LatLng? point;
+    if (useGps) {
+      _noticeUsedGps = true;
+      point = LatLng(gps.latitude, gps.longitude);
+      _noticeFixExpiry = Timer(
+        timestamp.add(_noticeFixLifetime).difference(now),
+        _updateNoticesPoint,
+      );
+    } else if (!_noticeUsedGps) {
+      point =
+          widget.noticesOrigin ??
+          (area?.lat == null ? null : LatLng(area!.lat!, area.lon!));
+    }
     if (point != null &&
         !validTrufiBolCoordinates(point.latitude, point.longitude)) {
-      return;
+      point = null;
     }
-    if (useGps &&
+    if (!force &&
+        useGps &&
         _noticeUsesGps &&
         _noticePoint != null &&
         point != null &&
         const Distance().as(LengthUnit.Meter, _noticePoint!, point) < 1000) {
       return;
     }
+    final sourceChanged = _noticeUsesGps != useGps;
     _noticePoint = point;
     _noticeUsesGps = useGps;
     _notices.setPoint(point?.latitude, point?.longitude);
+    if (sourceChanged && mounted) setState(() {});
   }
 
   @override
@@ -168,6 +229,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     if (oldWidget.locationService != widget.locationService) {
       oldWidget.locationService.removeListener(_updateNoticesPoint);
       widget.locationService.addListener(_updateNoticesPoint);
+      _noticePermission = null;
+      _noticePermissionCheck = null;
+      if (_notices.active) unawaited(_refreshNoticesPoint());
     }
     _updateNoticesPoint();
   }
@@ -293,7 +357,19 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     );
     // HomeScreen owns itinerary activity across card/detail/panel/waiting.
     _tracking?.setActive(enabled && !_showNotices);
-    _notices.setActive(enabled && _showNotices);
+    final noticesActive =
+        enabled &&
+        _showNotices &&
+        widget.config.repository is TrufiBolNoticesV2Repository;
+    final activatingNotices = noticesActive && !_notices.active;
+    _notices.setActive(noticesActive);
+    if (activatingNotices) {
+      // Revalidate a retained position even if the next HTTP read is not due.
+      _updateNoticesPoint(force: true);
+      unawaited(_refreshNoticesPoint());
+    } else if (!noticesActive) {
+      _noticeFixExpiry?.cancel();
+    }
     if (widget.itineraryDepartures == null &&
         widget.itineraryDeparturesV2 == null &&
         enabled &&
@@ -653,6 +729,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _locationGeneration++;
     _geometryGeneration++;
     widget.locationService.removeListener(_updateNoticesPoint);
+    _noticeFixExpiry?.cancel();
     _sheetController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.hostAlive?.removeListener(_hostChanged);
@@ -863,6 +940,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                         ? () {}
                         : _notices.refresh,
                     now: widget.config.clock(),
+                    referencePoint: !_noticeUsesGps && _noticePoint != null,
+                    locationUnavailable: _noticePoint == null,
                   ),
                 )
               : _tracking != null && selectedV2 == null

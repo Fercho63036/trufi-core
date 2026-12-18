@@ -756,6 +756,10 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
   String get trufiBolRecenter => 'Recenter waiting point';
 
   @override
+  String get trufiBolNoticesReferencePoint =>
+      'Notices for the reference location';
+
+  @override
   String get trufiBolNoticesError => 'We could not update notices.';
 
   @override

@@ -252,6 +252,7 @@
   "trufiBolStopWaiting": "Dejar de esperar",
   "trufiBolYouAreHere": "Estás aquí",
   "trufiBolRecenter": "Volver al punto de espera",
+  "trufiBolNoticesReferencePoint": "Avisos del punto de referencia",
   "trufiBolNoticesError": "No pudimos actualizar los avisos.",
   "trufiBolNoticesLoading": "Actualizando avisos",
   "trufiBolNoticesStale": "Última información disponible",

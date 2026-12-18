@@ -17,10 +17,14 @@ class TrufiBolNoticesV2Panel extends StatelessWidget {
     required this.state,
     required this.onRefresh,
     required this.now,
+    this.referencePoint = false,
+    this.locationUnavailable = false,
   });
   final TrufiBolLoadState<NoticesV2Response> state;
   final VoidCallback? onRefresh;
   final DateTime now;
+  final bool referencePoint;
+  final bool locationUnavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +34,8 @@ class TrufiBolNoticesV2Panel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TrufiBolStatus(state: state, onRefresh: onRefresh, notices: true),
+        if (referencePoint) Text(l10n.trufiBolNoticesReferencePoint),
+        if (locationUnavailable) Text(l10n.trufiBolLocationUnavailable),
         if (state.snapshot?.data.municipio case final municipio?)
           Text(municipio.name),
         if (notices != null && notices.isEmpty) Text(l10n.trufiBolNoNotices),

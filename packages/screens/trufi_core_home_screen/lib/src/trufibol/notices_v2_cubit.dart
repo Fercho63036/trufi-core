@@ -6,9 +6,17 @@ import 'home_screen_trufibol_config.dart';
 import 'trufibol_polling_cubit.dart';
 
 class TrufiBolNoticesV2Cubit extends TrufiBolPollingCubit<NoticesV2Response> {
-  TrufiBolNoticesV2Cubit(this.config)
+  TrufiBolNoticesV2Cubit(this.config, {this.updatePoint})
     : super(interval: const Duration(seconds: 60), clock: config.clock);
   final HomeScreenTrufiBolConfig config;
+  final Future<void> Function()? updatePoint;
+  @override
+  bool get preserveQueryInterval => true;
+  @override
+  bool get pollWithoutPoint =>
+      updatePoint != null && config.repository is TrufiBolNoticesV2Repository;
+  @override
+  Future<void>? prepareRefresh() => updatePoint?.call();
   Timer? _validity;
   double? _lat, _lon;
   @override
