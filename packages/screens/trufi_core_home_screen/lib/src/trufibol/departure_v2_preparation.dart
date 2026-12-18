@@ -32,7 +32,9 @@ class DepartureV2Batch {
     this.userLocation,
     required List<int> osm,
     Map<int, DepartureV2RouteContext> contexts = const {},
-  }) : osm = List.unmodifiable(osm),
+    List<DepartureV2RouteContext> routeContexts = const [],
+  }) : routeContexts = List.unmodifiable(routeContexts),
+       osm = List.unmodifiable(osm),
        contexts = Map.unmodifiable(contexts);
 
   /// The selected start, never substituted with an itinerary boarding point.
@@ -42,6 +44,7 @@ class DepartureV2Batch {
   /// Validated direction-specific relations in first occurrence order.
   final List<int> osm;
   final Map<int, DepartureV2RouteContext> contexts;
+  final List<DepartureV2RouteContext> routeContexts;
 }
 
 /// Reuses an explicitly prepared AlternativesPreparation context. Only the
@@ -107,6 +110,7 @@ class DepartureV2Preparation {
     final selected = List<Itinerary>.of(itineraries);
     final ids = <int>{};
     final contexts = <int, DepartureV2RouteContext>{};
+    final allContexts = <DepartureV2RouteContext>[];
     for (final itinerary in selected) {
       final index = itinerary.legs.indexWhere((leg) => leg.transitLeg);
       if (index < 0) continue;
@@ -117,14 +121,13 @@ class DepartureV2Preparation {
         final osm = identity?.osm;
         if (osm != null && osm > 0 && osm <= 9007199254740991) {
           ids.add(osm);
-          contexts.putIfAbsent(
-            osm,
-            () => DepartureV2RouteContext(
-              itinerary: itinerary,
-              leg: leg,
-              identity: identity!,
-            ),
+          final routeContext = DepartureV2RouteContext(
+            itinerary: itinerary,
+            leg: leg,
+            identity: identity!,
           );
+          allContexts.add(routeContext);
+          contexts.putIfAbsent(osm, () => routeContext);
         }
       } catch (_) {
         // Resolver failures do not invent identities or invalidate other routes.
@@ -142,6 +145,16 @@ class DepartureV2Preparation {
             i,
             i + 20 < ordered.length ? i + 20 : ordered.length,
           ),
+          routeContexts: allContexts
+              .where(
+                (c) => ordered
+                    .sublist(
+                      i,
+                      i + 20 < ordered.length ? i + 20 : ordered.length,
+                    )
+                    .contains(c.identity.osm),
+              )
+              .toList(),
           contexts: {
             for (final osm in ordered.sublist(
               i,

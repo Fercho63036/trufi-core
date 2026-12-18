@@ -695,12 +695,46 @@ void main() {
     },
   );
 
+  testWidgets('grouped alternatives reuse arrivals when switching itinerary', (
+    tester,
+  ) async {
+    final repo = IntegratedV2Repository();
+    final first = itinerary();
+    final second = itinerary(
+      legs: [
+        transit(ids: ['trip-b'], shapeId: 'shape-b'),
+      ],
+    );
+    final store = MemoryHomeRepository()
+      ..plan = routing.Plan(itineraries: [first, second])
+      ..selected = first
+      ..from = homeFrom
+      ..to = homeTo;
+    final planner = RoutePlannerCubit(
+      repository: store,
+      requestService: ScriptedPlanService(),
+    );
+    await planner.initialize();
+    await pumpHome(tester, planner, trufiBol: itineraryConfig(repo));
+    expect(repo.requests.map((r) => r.$3), [
+      [101, 102],
+    ]);
+    expect(find.textContaining('V2-123'), findsWidgets);
+    await planner.selectItinerary(second);
+    await tester.pumpAndSettle();
+    expect(repo.requests, hasLength(1));
+    expect(find.textContaining('V2-123'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await planner.close();
+  });
+
   testWidgets('changing itinerary discards a late V2 response', (tester) async {
     final repo = IntegratedV2Repository();
     final first = itinerary();
     final second = itinerary(
       legs: [
         transit(ids: ['trip-b'], shapeId: 'shape-b'),
+        transit(ids: ['trip-c'], shapeId: 'shape-c'),
       ],
     );
     final store = MemoryHomeRepository()
@@ -745,6 +779,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('V2-123'), findsWidgets);
     expect(find.textContaining('OLD-PLATE'), findsNothing);
+    await tester.ensureVisible(find.byType(ItineraryCard).last);
     await tester.tap(find.byType(ItineraryCard).last);
     await tester.pumpAndSettle();
     expect(find.text('View upcoming arrivals'), findsOneWidget);

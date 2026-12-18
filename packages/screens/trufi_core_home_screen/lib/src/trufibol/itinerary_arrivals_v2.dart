@@ -10,6 +10,11 @@ import 'departure_v2_cubit.dart';
 import 'nearby_departures_panel.dart';
 import 'vehicle_tracking_cubit.dart';
 
+int _remainingEta(double etaMin, DateTime fetchedAt, DateTime now) {
+  final elapsed = now.difference(fetchedAt).inMilliseconds.clamp(0, 1 << 53);
+  return (etaMin - elapsed / 60000).clamp(0, double.infinity).ceil();
+}
+
 class ItineraryArrivalsV2 extends StatefulWidget {
   const ItineraryArrivalsV2({
     super.key,
@@ -31,11 +36,15 @@ class ItineraryArrivalsV2 extends StatefulWidget {
 
 class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
   Timer? _expiry;
+  Timer? _countdown;
   StreamSubscription<DepartureV2State>? _subscription;
   @override
   void initState() {
     super.initState();
     _listen();
+    _countdown = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _listen() {
@@ -75,6 +84,7 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
   @override
   void dispose() {
     _expiry?.cancel();
+    _countdown?.cancel();
     _subscription?.cancel();
     super.dispose();
   }
@@ -112,7 +122,7 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
             TrufiBolErrorKind.notFound => l10n.trufiBolNotFound,
             _ => l10n.trufiBolError,
           }),
-        for (final route in state.routes.values) ...[
+        for (final route in widget.cubit.activeRoutes.values) ...[
           if (route.result.error != null)
             Text('${route.result.osm}: ${l10n.trufiBolNotFound}')
           else ...[
@@ -139,7 +149,11 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
                     children: [
                       TrufiBolPlate(plate: vehicle.plate),
                       TrufiBolEta(
-                        etaMin: vehicle.etaMin.ceil(),
+                        etaMin: _remainingEta(
+                          vehicle.etaMin,
+                          route.snapshot.fetchedAt,
+                          widget.cubit.clock(),
+                        ),
                         available: !route.isStaleAt(widget.cubit.clock()),
                       ),
                     ],
@@ -159,7 +173,11 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
                           children: [
                             TrufiBolPlate(plate: vehicle.plate),
                             TrufiBolEta(
-                              etaMin: vehicle.etaMin.ceil(),
+                              etaMin: _remainingEta(
+                                vehicle.etaMin,
+                                route.snapshot.fetchedAt,
+                                widget.cubit.clock(),
+                              ),
                               available: !route.isStaleAt(widget.cubit.clock()),
                             ),
                           ],
@@ -190,7 +208,7 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
               ),
           ],
         ],
-        if (widget.onOpen != null && state.routes.isNotEmpty)
+        if (widget.onOpen != null && widget.cubit.activeRoutes.isNotEmpty)
           TextButton.icon(
             onPressed: widget.onOpen,
             icon: const Icon(Icons.departure_board),
@@ -236,6 +254,7 @@ class DepartureV2SelectedVehiclePanel extends StatefulWidget {
 class _DepartureV2SelectedVehiclePanelState
     extends State<DepartureV2SelectedVehiclePanel> {
   Timer? _expiry;
+  Timer? _countdown;
   StreamSubscription<DepartureV2State>? _subscription;
 
   @override
@@ -243,6 +262,9 @@ class _DepartureV2SelectedVehiclePanelState
     super.initState();
     _subscription = widget.cubit.stream.listen(_schedule);
     _schedule(widget.cubit.state);
+    _countdown = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _schedule(DepartureV2State state) {
@@ -258,6 +280,7 @@ class _DepartureV2SelectedVehiclePanelState
   @override
   void dispose() {
     _expiry?.cancel();
+    _countdown?.cancel();
     _subscription?.cancel();
     super.dispose();
   }
@@ -290,7 +313,11 @@ class _DepartureV2SelectedVehiclePanelState
                 children: [
                   TrufiBolPlate(plate: selected.vehicle.plate),
                   TrufiBolEta(
-                    etaMin: selected.vehicle.etaMin.ceil(),
+                    etaMin: _remainingEta(
+                      selected.vehicle.etaMin,
+                      selected.snapshot.fetchedAt,
+                      widget.cubit.clock(),
+                    ),
                     available: !stale && !selected.missing,
                   ),
                 ],

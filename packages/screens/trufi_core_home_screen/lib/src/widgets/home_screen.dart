@@ -158,6 +158,10 @@ class _HomeScreenState extends State<HomeScreen>
   bool _trufiBolForeground = true;
 
   void _applyItineraryActivity() {
+    _departuresV2?.setActivity(
+      panelOpen: _trufiBolOpen && !_trufiBolNotices,
+      foreground: _trufiBolForeground && _trufiBolHostVisible,
+    );
     _itineraryDepartures?.setAvailable(
       _trufiBolHostVisible &&
           _trufiBolForeground &&
@@ -182,19 +186,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
     final matchesPlan =
         places == _trufiBolPlanPlaces && identical(engine, _trufiBolPlanEngine);
-    final key = (
-      state.plan,
-      state.selectedItinerary,
-      from?.latitude,
-      from?.longitude,
-      to?.latitude,
-      to?.longitude,
-      state.isLoading,
-      _routingEngineManager?.currentEngine,
-    );
-    if (_trufiBolQueryKey == key) return;
-    _trufiBolQueryKey = key;
-    if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
     final selected =
         state.isLoading ||
             !matchesPlan ||
@@ -205,12 +196,40 @@ class _HomeScreenState extends State<HomeScreen>
                 false)
         ? null
         : state.selectedItinerary;
+    final group = selected == null
+        ? null
+        : state.plan?.groupedItineraries
+              ?.where(
+                (g) => g.alternatives.any((it) => identical(it, selected)),
+              )
+              .firstOrNull;
+    final key = (
+      state.plan,
+      group ?? selected,
+      from?.latitude,
+      from?.longitude,
+      to?.latitude,
+      to?.longitude,
+      state.isLoading,
+      _routingEngineManager?.currentEngine,
+    );
+    if (_trufiBolQueryKey == key) {
+      if (selected != null &&
+          !identical(_departuresV2?.activeItinerary, selected)) {
+        if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
+        _departuresV2?.setActiveItinerary(selected);
+      }
+      return;
+    }
+    _trufiBolQueryKey = key;
+    if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
     if (selected == null || from == null) {
       _departuresV2?.cancel();
     } else {
       unawaited(
         _departuresV2?.select(
-              itineraries: [selected],
+              itineraries: group?.alternatives ?? [selected],
+              activeItinerary: selected,
               origin: LatLng(from.latitude, from.longitude),
             ) ??
             Future<void>.value(),
@@ -2274,7 +2293,7 @@ class _HomeScreenState extends State<HomeScreen>
         _trufiBolOpen ||
         (!notices &&
             (_departuresV2 == null ||
-                (_departuresV2!.state.routes.isEmpty &&
+                (_departuresV2!.activeRoutes.isEmpty &&
                     !_departuresV2!.state.loading)))) {
       return;
     }

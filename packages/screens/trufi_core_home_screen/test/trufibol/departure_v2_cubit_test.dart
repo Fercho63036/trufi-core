@@ -245,4 +245,155 @@ void main() {
     );
     expect(cubit.state.error!.kind, TrufiBolErrorKind.network);
   });
+  testWidgets('automatic refresh respects deadlines and activity', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    await cubit.select(itineraries: [trip], origin: origin);
+    cubit.setActivity(panelOpen: true, foreground: true);
+    now = now.add(const Duration(seconds: 14));
+    await tester.pump(const Duration(seconds: 14));
+    expect(repository.calls, hasLength(1));
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(repository.calls, hasLength(2));
+    cubit.setActivity(panelOpen: false, foreground: true);
+    now = now.add(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 30));
+    expect(repository.calls, hasLength(2));
+    cubit.setActivity(panelOpen: true, foreground: true);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(repository.calls, hasLength(3));
+    cubit.setActivity(panelOpen: true, foreground: false);
+    now = now.add(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 30));
+    expect(repository.calls, hasLength(3));
+    cubit.cancel();
+    cubit.setActivity(panelOpen: true, foreground: true);
+    await tester.pump(const Duration(minutes: 1));
+    expect(repository.calls, hasLength(3));
+  });
+
+  testWidgets('automatic retry honors Retry-After and keeps selection', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    await cubit.select(itineraries: [trip], origin: origin);
+    final route = cubit.state.routes[1]!;
+    expect(cubit.selectVehicle(route, route.result.next.single), isTrue);
+    cubit.setActivity(panelOpen: true, foreground: true);
+    repository.failure = TrufiBolException(
+      TrufiBolErrorKind.rateLimited,
+      statusCode: 429,
+      retryAt: now.add(const Duration(seconds: 45)),
+    );
+    now = now.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(cubit.state.error?.statusCode, 429);
+    expect(cubit.state.selectedVehicle?.vehicle.plate, 'ABC');
+    repository.failure = null;
+    now = now.add(const Duration(seconds: 29));
+    await tester.pump(const Duration(seconds: 29));
+    expect(repository.calls, hasLength(2));
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(repository.calls, hasLength(3));
+    expect(cubit.state.selectedVehicle?.vehicle.plate, 'ABC');
+    expect(cubit.state.selectedVehicle?.missing, isFalse);
+    cubit.setActivity(panelOpen: false, foreground: true);
+  });
+
+  testWidgets('closing panel discards pending automatic response', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    await cubit.select(itineraries: [trip], origin: origin);
+    final previous = cubit.state.routes[1];
+    final pending = Completer<DataSnapshot<DepartureV2Response>>();
+    repository.pending = pending;
+    cubit.setActivity(panelOpen: true, foreground: true);
+    now = now.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    expect(repository.calls, hasLength(2));
+    cubit.setActivity(panelOpen: false, foreground: true);
+    pending.complete(response([1], now));
+    await tester.pump();
+    expect(identical(cubit.state.routes[1], previous), isTrue);
+    expect(cubit.state.loading, isFalse);
+  });
+  testWidgets('server update interval and empty result retain identity', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    final first = response([1], now);
+    repository.overrideSnapshot = DataSnapshot(
+      fetchedAt: now,
+      expiresAt: now.add(const Duration(seconds: 40)),
+      data: DepartureV2Response(
+        time: now,
+        origin: first.data.origin,
+        nextUpdateS: 40,
+        results: first.data.results,
+      ),
+    );
+    await cubit.select(itineraries: [trip], origin: origin);
+    final route = cubit.state.routes[1]!;
+    cubit.selectVehicle(route, route.result.next.single);
+    cubit.setActivity(panelOpen: true, foreground: true);
+    now = now.add(const Duration(seconds: 39));
+    await tester.pump(const Duration(seconds: 39));
+    expect(repository.calls, hasLength(1));
+    final empty = response([3], now);
+    repository.overrideSnapshot = DataSnapshot(
+      fetchedAt: now,
+      expiresAt: now.add(const Duration(seconds: 15)),
+      data: DepartureV2Response(
+        time: now,
+        origin: empty.data.origin,
+        nextUpdateS: 15,
+        results: [
+          DepartureV2Result(
+            osm: 1,
+            board: const DepartureV2Point(lat: -17, lon: -66),
+            next: const [],
+          ),
+        ],
+      ),
+    );
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(repository.calls, hasLength(2));
+    expect(cubit.state.routes[1]!.hasNoVehicles, isTrue);
+    expect(cubit.state.selectedVehicle!.vehicle.plate, 'ABC');
+    expect(cubit.state.selectedVehicle!.missing, isTrue);
+    cubit.setActivity(panelOpen: false, foreground: true);
+  });
+
+  testWidgets('background invalidates an initial reply and resumes safely', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    final pending = Completer<DataSnapshot<DepartureV2Response>>();
+    repository.pending = pending;
+    final operation = cubit.select(itineraries: [trip], origin: origin);
+    await tester.pump();
+    cubit.setActivity(panelOpen: false, foreground: false);
+    pending.complete(response([1], now));
+    await operation;
+    expect(cubit.state.routes, isEmpty);
+    repository.pending = null;
+    cubit.setActivity(panelOpen: false, foreground: true);
+    await tester.pump();
+    expect(cubit.state.routes.keys, [1]);
+  });
 }

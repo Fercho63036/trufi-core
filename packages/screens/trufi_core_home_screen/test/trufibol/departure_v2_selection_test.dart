@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_arrivals_v2.dart';
+import 'package:trufi_core_home_screen/src/trufibol/nearby_departures_panel.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_panel.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_approach_progress.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_v2_approach.dart';
@@ -231,6 +232,35 @@ void main() {
       await rig.dispose(tester);
     },
   );
+
+  testWidgets('ETA counts down locally without additional requests', (
+    tester,
+  ) async {
+    final resolver = Resolver();
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 101;
+    final rig = _Rig(resolver);
+    await rig.select(trip);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: HomeScreenLocalizations.localizationsDelegates,
+        supportedLocales: HomeScreenLocalizations.supportedLocales,
+        home: Scaffold(body: ItineraryArrivalsV2(cubit: rig.cubit)),
+      ),
+    );
+    expect(
+      tester.widgetList<TrufiBolEta>(find.byType(TrufiBolEta)).first.etaMin,
+      3,
+    );
+    rig.now = rig.now.add(const Duration(seconds: 61));
+    await tester.pump(const Duration(seconds: 61));
+    expect(
+      tester.widgetList<TrufiBolEta>(find.byType(TrufiBolEta)).first.etaMin,
+      2,
+    );
+    expect(rig.repository.v2Calls, 1);
+    await rig.dispose(tester);
+  });
 
   testWidgets('rejects expired, duplicate and previous-itinerary actions', (
     tester,
@@ -575,4 +605,128 @@ void main() {
     expect(rig.repository.calls, isEmpty);
     await rig.dispose(tester);
   });
+  testWidgets(
+    'shared OSM keeps each alternative context without another request',
+    (tester) async {
+      final resolver = Resolver();
+      final first = itinerary();
+      final second = itinerary();
+      resolver.ids[first.legs.first] = 101;
+      resolver.ids[second.legs.first] = 101;
+      final rig = _Rig(resolver);
+      await rig.cubit.select(
+        itineraries: [first, second],
+        activeItinerary: first,
+        origin: _origin,
+      );
+      final route = rig.cubit.activeRoutes[101]!;
+      expect(rig.cubit.selectVehicle(route, route.result.next.first), isTrue);
+      expect(
+        identical(rig.cubit.state.selectedVehicle!.context.itinerary, first),
+        isTrue,
+      );
+      rig.cubit.setActiveItinerary(second);
+      expect(rig.cubit.state.selectedVehicle, isNull);
+      expect(rig.cubit.selectVehicle(route, route.result.next.last), isTrue);
+      expect(
+        identical(rig.cubit.state.selectedVehicle!.context.itinerary, second),
+        isTrue,
+      );
+      expect(
+        identical(
+          rig.cubit.state.selectedVehicle!.context.leg,
+          second.legs.first,
+        ),
+        isTrue,
+      );
+      expect(rig.repository.v2Calls, 1);
+      rig.now = rig.now.add(const Duration(seconds: 16));
+      rig.cubit.clearVehicleSelection();
+      expect(rig.cubit.selectVehicle(route, route.result.next.first), isFalse);
+      await rig.dispose(tester);
+    },
+  );
+
+  testWidgets('alternative routes expose only active itinerary OSM', (
+    tester,
+  ) async {
+    final resolver = Resolver();
+    final first = itinerary();
+    final second = itinerary();
+    resolver.ids[first.legs.first] = 101;
+    resolver.ids[second.legs.first] = 202;
+    final rig = _Rig(resolver);
+    await rig.cubit.select(
+      itineraries: [first, second],
+      activeItinerary: first,
+      origin: _origin,
+    );
+    final previous = rig.cubit.activeRoutes[101]!;
+    expect(rig.cubit.activeRoutes.keys, [101]);
+    rig.cubit.setActiveItinerary(second);
+    expect(rig.cubit.activeRoutes.keys, [202]);
+    expect(
+      rig.cubit.selectVehicle(previous, previous.result.next.first),
+      isFalse,
+    );
+    final route = rig.cubit.activeRoutes[202]!;
+    expect(rig.cubit.selectVehicle(route, route.result.next.last), isTrue);
+    expect(rig.cubit.state.selectedVehicle!.osm, 202);
+    expect(rig.repository.v2Calls, 1);
+    await rig.dispose(tester);
+  });
+  testWidgets(
+    'switching alternatives clears tracking and uses the new OSM geometry',
+    (tester) async {
+      final first = itinerary();
+      final second = itinerary(
+        legs: [
+          transit(ids: ['trip-b'], shapeId: 'shape-b'),
+        ],
+      );
+      final rig = _Rig(identityResolver(withPrefix: true));
+      final gpsOsm = <int>[];
+      rig.repository.onGps = (osm) async {
+        gpsOsm.add(osm);
+        return gpsSnapshot(rig.now, []);
+      };
+      await rig.cubit.select(
+        itineraries: [first, second],
+        activeItinerary: first,
+        origin: _origin,
+      );
+      await rig.showPanel(tester, gpsEnabled: true);
+      await tester.tap(find.text('Wait for this vehicle').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(gpsOsm, [101]);
+      expect(
+        rig.layers.where((l) => l.id == 'trufibol-route-approach'),
+        hasLength(1),
+      );
+      rig.cubit.setActiveItinerary(second);
+      await tester.pump();
+      await tester.pump();
+      expect(rig.cubit.state.selectedVehicle, isNull);
+      expect(
+        rig.layers.where((l) => l.id == 'trufibol-route-approach'),
+        isEmpty,
+      );
+      await tester.ensureVisible(find.text('Wait for this vehicle').last);
+      await tester.tap(find.text('Wait for this vehicle').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(gpsOsm, [101, 102]);
+      final selection = rig.cubit.state.selectedVehicle!;
+      expect(selection.osm, 102);
+      expect(identical(selection.context.itinerary, second), isTrue);
+      expect(selection.context.identity.geometry, isNotNull);
+      expect(
+        rig.layers.where((l) => l.id == 'trufibol-route-approach'),
+        isEmpty,
+      );
+      expect(rig.repository.v2Calls, 1);
+      await rig.dispose(tester);
+    },
+  );
 }
