@@ -5,6 +5,7 @@ import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 import '../../l10n/home_screen_localizations.dart';
 import 'vehicle_tracking_cubit.dart';
+import 'departure_v2_cubit.dart';
 import 'trufibol_route_approach.dart';
 import 'home_screen_trufibol_config.dart';
 
@@ -134,5 +135,72 @@ List<TrufiLayer> buildTrufiBolLayers({
               ),
         ],
       ),
+  ];
+}
+
+/// V2 selection has its own source model; no V1 line or vehicle is fabricated.
+List<TrufiLayer> buildTrufiBolV2SelectionLayers({
+  required BuildContext context,
+  required DepartureV2VehicleSelection selection,
+  TrufiBolRouteApproach? approach,
+  TrufiBolVehiclePosition? gpsPosition,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return [
+    if (gpsPosition != null)
+      TrufiLayer(
+        id: 'trufibol-selected-vehicle',
+        layerLevel: 2001,
+        markers: [
+          TrufiMarker(
+            id: 'trufibol-vehicle-${selection.osm}-${normalizeTrufiBolPlate(selection.vehicle.plate)}',
+            position: LatLng(gpsPosition.lat, gpsPosition.lon),
+            widget: Semantics(
+              label:
+                  '${selection.vehicle.plate}${gpsPosition.simulated ? " SIM" : ""}',
+              child: VehiclePositionMarker(
+                color: colors.primary,
+                heading: gpsPosition.course ?? 0,
+              ),
+            ),
+            size: const Size(44, 44),
+            layerLevel: 2001,
+            imageCacheKey:
+                'trufibol_vehicle_${colors.primary.toARGB32()}_${((gpsPosition.course ?? 0) / 15).round()}',
+            allowOverlap: false,
+          ),
+        ],
+      ),
+    if (approach != null && approach.segments.isNotEmpty)
+      TrufiLayer(
+        id: 'trufibol-route-approach',
+        layerLevel: 999,
+        lines: [
+          for (var i = 0; i < approach.segments.length; i++)
+            TrufiLine(
+              id: 'trufibol-approach-${selection.osm}-$i',
+              position: approach.segments[i],
+              color: const Color(0xFF7E57C2).withValues(alpha: .45),
+              lineWidth: 3,
+            ),
+        ],
+      ),
+    TrufiLayer(
+      id: 'trufibol-boarding',
+      layerLevel: 2100,
+      markers: [
+        TrufiMarker(
+          id: 'trufibol-selected-reference',
+          position: LatLng(selection.board.lat, selection.board.lon),
+          allowOverlap: true,
+          imageCacheKey:
+              'trufibol_${Icons.hail.codePoint}_${colors.primary.toARGB32()}',
+          widget: Semantics(
+            label: HomeScreenLocalizations.of(context).trufiBolBoarding,
+            child: Icon(Icons.hail, color: colors.primary, size: 30),
+          ),
+        ),
+      ],
+    ),
   ];
 }

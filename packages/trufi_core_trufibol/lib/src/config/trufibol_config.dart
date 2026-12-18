@@ -33,6 +33,7 @@ class TrufiBolCachePolicy {
 class TrufiBolConfig {
   TrufiBolConfig({
     required this.authorizationProvider,
+    this.deviceIdProvider,
     Uri? baseUri,
     this.timeout = const Duration(seconds: 15),
     TrufiBolClock? clock,
@@ -58,6 +59,10 @@ class TrufiBolConfig {
 
   final Uri baseUri;
   final TrufiBolAuthorizationProvider authorizationProvider;
+
+  /// Optional installation-persistent random ID supplied by the host.
+  /// Reuse the host DeviceIdService; never use coordinates or personal data.
+  final FutureOr<String> Function()? deviceIdProvider;
   final Duration timeout;
   final TrufiBolClock clock;
   final TrufiBolCachePolicy cachePolicy;

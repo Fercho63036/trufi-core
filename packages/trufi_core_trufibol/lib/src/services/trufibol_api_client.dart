@@ -5,10 +5,12 @@ import 'package:http/http.dart' as http;
 
 import '../config/trufibol_config.dart';
 import '../models/trufibol_exception.dart';
+import 'departure_v2_parameters.dart';
 import 'trufibol_request_coordinator.dart';
 
 enum TrufiBolEndpoint {
   departures('departure'),
+  departuresV2('v2/departure'),
   routes('v1/routes.csv'),
   vehiclesGeoJson('v1/vehicles.geojson'),
   routesGeoJson('v1/routes.geojson'),
@@ -38,6 +40,7 @@ class TrufiBolApiClient {
   final http.Client _http;
   final bool _ownsClient;
   bool _disposed = false;
+  Future<String>? _deviceId;
   final Set<Completer<void>> _aborts = {};
 
   Future<String> resolveAuthorization() async {
@@ -64,18 +67,21 @@ class TrufiBolApiClient {
     String? apiKey,
   }) async {
     _checkOpen();
-    if (parameters.keys.any(
-      (key) => !const {
-        'lat',
-        'lon',
-        'radius',
-        'osm',
-        'line_id',
-        'municipio',
-        'department',
-        'radius_km',
-      }.contains(key),
-    )) {
+    final v2 = endpoint == TrufiBolEndpoint.departuresV2;
+    if (v2) validateDepartureV2Parameters(parameters);
+    if (!v2 &&
+        parameters.keys.any(
+          (key) => !const {
+            'lat',
+            'lon',
+            'radius',
+            'osm',
+            'line_id',
+            'municipio',
+            'department',
+            'radius_km',
+          }.contains(key),
+        )) {
       throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
     }
     if (endpoint == TrufiBolEndpoint.notices &&
@@ -147,10 +153,15 @@ class TrufiBolApiClient {
       if (guardParams.containsKey('osm')) guardParams.remove('line_id');
     }
     final sortedKeys = guardParams.keys.toList()..sort();
-    final query = jsonEncode([
-      scope,
-      {for (final k in sortedKeys) k: guardParams[k]},
-    ]);
+    final deviceId = v2 && config.deviceIdProvider != null
+        ? await _resolveDeviceId()
+        : null;
+    final query = v2
+        ? jsonEncode([config.baseUri.toString(), endpoint.path, deviceId])
+        : jsonEncode([
+            scope,
+            {for (final k in sortedKeys) k: guardParams[k]},
+          ]);
     return coordinator.run((slot) async {
       _checkOpen();
       coordinator.checkAndRecord(
@@ -158,7 +169,8 @@ class TrufiBolApiClient {
         endpointScope: scope,
         credential: credential,
         minimumInterval: switch (endpoint) {
-          TrufiBolEndpoint.departures => const Duration(seconds: 15),
+          TrufiBolEndpoint.departures ||
+          TrufiBolEndpoint.departuresV2 => const Duration(seconds: 15),
           TrufiBolEndpoint.routes => const Duration(seconds: 600),
           TrufiBolEndpoint.vehiclesGeoJson => const Duration(seconds: 10),
           TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
@@ -176,6 +188,7 @@ class TrufiBolApiClient {
                   ? 'text/csv'
                   : 'application/json',
               'X-Api-Key': ?credential,
+              'X-Device-Id': ?deviceId,
             });
       try {
         final pending = _http.send(request).then(http.Response.fromStream);
@@ -221,6 +234,21 @@ class TrufiBolApiClient {
           );
         }
         final body = utf8.decode(response.bodyBytes);
+        if (v2) {
+          // Also protect direct client callers from polling before the server's
+          // advertised update. Full contract parsing belongs to the repository.
+          try {
+            final decoded = jsonDecode(body);
+            final seconds = decoded is Map ? decoded['next_update_s'] : null;
+            if (seconds is int &&
+                seconds >= 15 &&
+                seconds <= 9007199254740991) {
+              coordinator.deferQuery(query, Duration(seconds: seconds));
+            }
+          } on FormatException {
+            // Repository parsing reports malformed responses consistently.
+          }
+        }
         coordinator.success(scope);
         return body;
       } on TrufiBolException {
@@ -244,6 +272,19 @@ class TrufiBolApiClient {
         _aborts.remove(abort);
       }
     });
+  }
+
+  Future<String> _resolveDeviceId() async {
+    try {
+      final id = await (_deviceId ??= Future.sync(config.deviceIdProvider!));
+      if (id.trim().isEmpty || id.contains(RegExp(r'[\r\n]'))) {
+        throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+      }
+      return id;
+    } catch (_) {
+      _deviceId = null;
+      throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+    }
   }
 
   Duration _retryAfter(String? value) {

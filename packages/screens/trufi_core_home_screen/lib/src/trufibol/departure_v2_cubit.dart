@@ -1,0 +1,345 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:trufi_core_routing/trufi_core_routing.dart';
+import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
+
+import 'departure_v2_preparation.dart';
+
+/// One route and its unmodified batch response, including walk and expiry.
+class DepartureV2RouteState {
+  const DepartureV2RouteState(this.result, this.snapshot);
+  final DepartureV2Result result;
+  final DataSnapshot<DepartureV2Response> snapshot;
+  bool isStaleAt(DateTime now) => snapshot.isStaleAt(now);
+  bool get hasNoVehicles => result.error == null && result.next.isEmpty;
+}
+
+class DepartureV2VehicleSelection {
+  const DepartureV2VehicleSelection({
+    required this.context,
+    required this.result,
+    required this.vehicle,
+    required this.snapshot,
+    this.missing = false,
+  });
+
+  final DepartureV2RouteContext context;
+  final DepartureV2Result result;
+  final DepartureV2Vehicle vehicle;
+  final DataSnapshot<DepartureV2Response> snapshot;
+  final bool missing;
+  int get osm => result.osm;
+  DepartureV2Point get board => result.board!;
+  bool isStaleAt(DateTime now) => snapshot.isStaleAt(now);
+
+  DepartureV2VehicleSelection updated(
+    DepartureV2Result nextResult,
+    DataSnapshot<DepartureV2Response> nextSnapshot,
+  ) {
+    final plate = normalizeTrufiBolPlate(vehicle.plate);
+    final matches = nextResult.next
+        .where((v) => normalizeTrufiBolPlate(v.plate) == plate)
+        .toList();
+    if (nextResult.error != null ||
+        matches.length != 1 ||
+        nextResult.board == null) {
+      return DepartureV2VehicleSelection(
+        context: context,
+        result: result,
+        vehicle: vehicle,
+        snapshot: snapshot,
+        missing: true,
+      );
+    }
+    return DepartureV2VehicleSelection(
+      context: context,
+      result: nextResult,
+      vehicle: matches.single,
+      snapshot: nextSnapshot,
+    );
+  }
+}
+
+class DepartureV2State {
+  DepartureV2State({
+    this.loading = false,
+    this.preparing = false,
+    this.pendingBatches = 0,
+    Map<int, DepartureV2RouteState> routes = const {},
+    this.error,
+    List<int>? errorBatch,
+    this.selectedVehicle,
+  }) : routes = Map.unmodifiable(routes),
+       errorBatch = errorBatch == null ? null : List.unmodifiable(errorBatch);
+
+  final bool loading;
+  final bool preparing;
+  final int pendingBatches;
+  final Map<int, DepartureV2RouteState> routes;
+  final TrufiBolException? error;
+  final List<int>? errorBatch;
+  final DepartureV2VehicleSelection? selectedVehicle;
+}
+
+/// Explicit one-shot selections only. The host owns the repository.
+class DepartureV2Cubit extends Cubit<DepartureV2State> {
+  DepartureV2Cubit({
+    required this.preparation,
+    required this.repository,
+    TrufiBolClock? clock,
+  }) : clock = clock ?? DateTime.now,
+       super(DepartureV2State());
+
+  final DepartureV2Preparation preparation;
+  final TrufiBolDeparturesV2Repository repository;
+  final TrufiBolClock clock;
+  int _generation = 0;
+  Timer? _timer;
+  Completer<void>? _waiting;
+  List<DepartureV2Batch> _batches = const [];
+  Map<int, DepartureV2RouteContext> _contexts = const {};
+  Itinerary? _activeItinerary;
+
+  bool _current(int generation) => !isClosed && generation == _generation;
+
+  void _invalidate() {
+    _generation++;
+    _timer?.cancel();
+    _timer = null;
+    final waiting = _waiting;
+    _waiting = null;
+    if (waiting != null && !waiting.isCompleted) waiting.complete();
+  }
+
+  void cancel() {
+    if (isClosed) return;
+    _invalidate();
+    _batches = const [];
+    _contexts = const {};
+    _activeItinerary = null;
+    emit(DepartureV2State());
+  }
+
+  bool canSelectVehicle(
+    DepartureV2RouteState route,
+    DepartureV2Vehicle vehicle,
+  ) {
+    final current = state.routes[route.result.osm];
+    final context = _contexts[route.result.osm];
+    final plate = normalizeTrufiBolPlate(vehicle.plate);
+    return !isClosed &&
+        _activeItinerary != null &&
+        identical(context?.itinerary, _activeItinerary) &&
+        identical(current, route) &&
+        !route.isStaleAt(clock()) &&
+        route.result.error == null &&
+        route.result.board != null &&
+        route.result.next.contains(vehicle) &&
+        plate.isNotEmpty &&
+        route.result.next
+                .where((v) => normalizeTrufiBolPlate(v.plate) == plate)
+                .length ==
+            1;
+  }
+
+  bool selectVehicle(DepartureV2RouteState route, DepartureV2Vehicle vehicle) {
+    if (!canSelectVehicle(route, vehicle)) return false;
+    emit(
+      DepartureV2State(
+        loading: state.loading,
+        preparing: state.preparing,
+        pendingBatches: state.pendingBatches,
+        routes: state.routes,
+        error: state.error,
+        errorBatch: state.errorBatch,
+        selectedVehicle: DepartureV2VehicleSelection(
+          context: _contexts[route.result.osm]!,
+          result: route.result,
+          vehicle: vehicle,
+          snapshot: route.snapshot,
+        ),
+      ),
+    );
+    return true;
+  }
+
+  void clearVehicleSelection() {
+    if (isClosed || state.selectedVehicle == null) return;
+    emit(
+      DepartureV2State(
+        loading: state.loading,
+        preparing: state.preparing,
+        pendingBatches: state.pendingBatches,
+        routes: state.routes,
+        error: state.error,
+        errorBatch: state.errorBatch,
+      ),
+    );
+  }
+
+  Future<void> select({
+    required Iterable<Itinerary> itineraries,
+    required LatLng origin,
+    LatLng? userLocation,
+  }) async {
+    if (isClosed) return;
+    _invalidate();
+    final generation = _generation;
+    _batches = const [];
+    _contexts = const {};
+    final selected = List<Itinerary>.of(itineraries);
+    _activeItinerary = selected.length == 1 ? selected.single : null;
+    emit(DepartureV2State(loading: true, preparing: true));
+    try {
+      final batches = await preparation.prepareSelection(
+        itineraries: selected,
+        origin: origin,
+        userLocation: userLocation,
+        isCurrent: () => _current(generation),
+      );
+      if (!_current(generation)) return;
+      _batches = batches;
+      _contexts = {for (final batch in batches) ...batch.contexts};
+      await _consume(generation, refresh: false);
+    } catch (_) {
+      if (_current(generation)) {
+        emit(
+          DepartureV2State(
+            error: const TrufiBolException(TrufiBolErrorKind.invalidRequest),
+          ),
+        );
+      }
+    }
+  }
+
+  /// Explicit refresh; previously received routes remain visible with expiry.
+  Future<void> refresh() async {
+    if (isClosed || state.loading || _batches.isEmpty) return;
+    _invalidate();
+    await _consume(_generation, refresh: true);
+  }
+
+  Future<bool> _waitUntil(DateTime until, int generation) async {
+    final delay = until.difference(clock());
+    if (delay <= Duration.zero) return _current(generation);
+    final waiting = Completer<void>();
+    _waiting = waiting;
+    _timer = Timer(delay, waiting.complete);
+    await waiting.future;
+    if (identical(_waiting, waiting)) {
+      _waiting = null;
+      _timer = null;
+    }
+    return _current(generation);
+  }
+
+  Future<void> _consume(int generation, {required bool refresh}) async {
+    final routes = Map<int, DepartureV2RouteState>.of(state.routes);
+    var selection = state.selectedVehicle;
+    final batches = _batches;
+    for (var i = 0; i < batches.length; i++) {
+      if (!_current(generation)) return;
+      final batch = batches[i];
+      emit(
+        DepartureV2State(
+          loading: true,
+          pendingBatches: batches.length - i,
+          routes: routes,
+          selectedVehicle: selection,
+        ),
+      );
+      DataSnapshot<DepartureV2Response> snapshot;
+      while (true) {
+        try {
+          snapshot = await repository.getDeparturesV2(
+            lat: batch.origin.latitude,
+            lon: batch.origin.longitude,
+            osm: batch.osm,
+            fromLat: batch.userLocation?.latitude,
+            fromLon: batch.userLocation?.longitude,
+            refresh: refresh,
+          );
+          if (!_current(generation)) return;
+          final error = snapshot.refreshError;
+          if (error != null) {
+            for (final result in snapshot.data.results) {
+              routes[result.osm] = DepartureV2RouteState(result, snapshot);
+            }
+            throw error;
+          }
+          break;
+        } on TrufiBolException catch (error) {
+          if (!_current(generation)) return;
+          final retryAt = error.retryAt;
+          // A local coordinator guard is a wait, not an HTTP retry.
+          if (error.kind == TrufiBolErrorKind.rateLimited &&
+              error.statusCode == null &&
+              retryAt != null &&
+              retryAt.isAfter(clock())) {
+            if (!await _waitUntil(retryAt, generation)) return;
+            continue;
+          }
+          emit(
+            DepartureV2State(
+              routes: routes,
+              pendingBatches: batches.length - i,
+              error: error,
+              errorBatch: batch.osm,
+              selectedVehicle: selection,
+            ),
+          );
+          return;
+        } catch (_) {
+          if (_current(generation)) {
+            emit(
+              DepartureV2State(
+                routes: routes,
+                pendingBatches: batches.length - i,
+                error: const TrufiBolException(
+                  TrufiBolErrorKind.invalidResponse,
+                ),
+                errorBatch: batch.osm,
+                selectedVehicle: selection,
+              ),
+            );
+          }
+          return;
+        }
+      }
+      for (final result in snapshot.data.results) {
+        routes[result.osm] = DepartureV2RouteState(result, snapshot);
+        if (selection?.osm == result.osm) {
+          selection = selection!.updated(result, snapshot);
+        }
+      }
+      emit(
+        DepartureV2State(
+          loading: i + 1 < batches.length,
+          pendingBatches: batches.length - i - 1,
+          routes: routes,
+          selectedVehicle: selection,
+        ),
+      );
+      if (i + 1 < batches.length) {
+        final seconds = snapshot.data.nextUpdateS < 15
+            ? 15
+            : snapshot.data.nextUpdateS;
+        if (!await _waitUntil(
+          snapshot.fetchedAt.add(Duration(seconds: seconds)),
+          generation,
+        )) {
+          return;
+        }
+      }
+    }
+    if (batches.isEmpty && _current(generation)) emit(DepartureV2State());
+  }
+
+  @override
+  Future<void> close() {
+    _invalidate();
+    return super.close();
+  }
+}

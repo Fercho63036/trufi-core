@@ -74,3 +74,7 @@ export 'src/trufibol/trufibol_geometry.dart';
 
 export 'src/trufibol/itinerary_identity.dart'
     show TrufiBolItineraryResolver, TrufiBolItineraryIdentity;
+
+export 'src/trufibol/alternatives_preparation.dart';
+export 'src/trufibol/departure_v2_preparation.dart';
+export 'src/trufibol/departure_v2_cubit.dart';

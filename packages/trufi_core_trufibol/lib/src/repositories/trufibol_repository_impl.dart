@@ -3,16 +3,20 @@ import 'dart:convert';
 import '../models/data_snapshot.dart';
 import '../models/gps_geojson.dart';
 import '../models/departure_response.dart';
+import '../models/departure_v2_response.dart';
 import '../models/json_fields.dart' as fields;
 import '../models/notices_response.dart';
 import '../models/trufibol_exception.dart';
 import '../models/trufibol_route.dart';
+import '../services/departure_v2_parameters.dart';
 import '../services/resource_cache.dart';
 import '../services/route_catalog_service.dart';
 import '../services/trufibol_api_client.dart';
+import 'trufibol_departures_v2_repository.dart';
 import 'trufibol_repository.dart';
 
-class TrufiBolRepositoryImpl implements TrufiBolRepository {
+class TrufiBolRepositoryImpl
+    implements TrufiBolRepository, TrufiBolDeparturesV2Repository {
   TrufiBolRepositoryImpl({required this.client})
     : catalog = RouteCatalogService(client),
       _departuresCache = ResourceCache(
@@ -41,6 +45,50 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
   final ResourceCache _routeGeometriesCache;
   String? _credential;
   bool _disposed = false;
+
+  @override
+  Future<DataSnapshot<DepartureV2Response>> getDeparturesV2({
+    required double lat,
+    required double lon,
+    required List<int> osm,
+    double? fromLat,
+    double? fromLon,
+    bool refresh = false,
+  }) async {
+    _checkOpen();
+    final params = <String, String>{
+      'lat': _coordinate(lat),
+      'lon': _coordinate(lon),
+      'osm': osm.join(','),
+      if (fromLat != null) 'from_lat': _coordinate(fromLat),
+      if (fromLon != null) 'from_lon': _coordinate(fromLon),
+    };
+    validateDepartureV2Parameters(params);
+    final requestedOsm = List<int>.of(osm);
+    return _privateRead(
+      endpoint: TrufiBolEndpoint.departuresV2,
+      params: params,
+      ttl: client.config.cachePolicy.departures,
+      refresh: refresh,
+      parse: (json) {
+        final response = DepartureV2Response.fromJson(json);
+        if (response.results.length != requestedOsm.length) {
+          throw const FormatException('results count does not match request');
+        }
+        for (var i = 0; i < requestedOsm.length; i++) {
+          if (response.results[i].osm != requestedOsm[i]) {
+            throw const FormatException('results order does not match request');
+          }
+        }
+        return response;
+      },
+      ttlFor: (DepartureV2Response data) {
+        final advertised = Duration(seconds: data.nextUpdateS);
+        final configured = client.config.cachePolicy.departures;
+        return advertised > configured ? advertised : configured;
+      },
+    );
+  }
 
   @override
   Future<DataSnapshot<DepartureResponse>> getDepartures({
@@ -150,6 +198,7 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
     required Duration ttl,
     required bool refresh,
     required T Function(Map<String, dynamic>) parse,
+    Duration Function(T data)? ttlFor,
   }) async {
     final credential = await client.resolveAuthorization();
     _checkOpen();
@@ -159,7 +208,8 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
     }
     final key = jsonEncode([credential, endpoint.path, params]);
     final cache = switch (endpoint) {
-      TrufiBolEndpoint.departures => _departuresCache,
+      TrufiBolEndpoint.departures ||
+      TrufiBolEndpoint.departuresV2 => _departuresCache,
       TrufiBolEndpoint.notices => _noticesCache,
       TrufiBolEndpoint.vehiclesGeoJson => _vehiclesCache,
       TrufiBolEndpoint.routesGeoJson => _routeGeometriesCache,
@@ -168,6 +218,7 @@ class TrufiBolRepositoryImpl implements TrufiBolRepository {
     return cache.read<T>(
       key: key,
       ttl: ttl,
+      ttlFor: ttlFor,
       refresh: refresh,
       fetch: () async {
         final body = await client.get(endpoint, params, apiKey: credential);

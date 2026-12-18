@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 import 'home_screen_trufibol_config.dart';
+import 'departure_v2_cubit.dart';
 import 'itinerary_departures_cubit.dart';
 import 'trufibol_polling_cubit.dart';
 
@@ -47,8 +48,10 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   bool get refreshAtExpiry => true;
   @override
   bool get invalidateOnPause => true;
-  VehicleTrackingCubit(this.config, this.selection)
-    : _source = null,
+  VehicleTrackingCubit(this.config, TrufiBolVehicleSelection selection)
+    : _selection = selection,
+      _v2Selection = null,
+      _source = null,
       lastArrival = selection.vehicle,
       lastSeenAt = selection.source.fetchedAt,
       lastExpiresAt = selection.source.expiresAt,
@@ -58,14 +61,31 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   /// the repository; closing it only removes the observation subscription.
   VehicleTrackingCubit.fromItinerary(
     this.config,
-    this.selection,
+    TrufiBolVehicleSelection selection,
     ItineraryDeparturesCubit source,
-  ) : _source = source,
+  ) : _selection = selection,
+      _v2Selection = null,
+      _source = source,
       lastArrival = selection.vehicle,
       lastSeenAt = selection.source.fetchedAt,
       lastExpiresAt = selection.source.expiresAt,
       super(interval: config.pollingInterval, clock: config.clock);
 
+  /// GPS-only tracking for an existing V2 selection. Arrivals remain owned by
+  /// DepartureV2Cubit and are never fetched by this session.
+  VehicleTrackingCubit.fromV2(
+    this.config,
+    DepartureV2VehicleSelection selection,
+  ) : _selection = null,
+      _v2Selection = selection,
+      _source = null,
+      lastSeenAt = selection.snapshot.fetchedAt,
+      lastExpiresAt = selection.snapshot.expiresAt,
+      super(interval: config.pollingInterval, clock: config.clock);
+
+  final TrufiBolVehicleSelection? _selection;
+  TrufiBolVehicleSelection get selection => _selection!;
+  final DepartureV2VehicleSelection? _v2Selection;
   final ItineraryDeparturesCubit? _source;
   StreamSubscription<TrufiBolLoadState<DepartureResponse>>? _sourceSubscription;
   Timer? _observationExpiry;
@@ -75,6 +95,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   bool _gpsActive = false;
   bool _gpsBusy = false;
   bool _gpsPermanentFailure = false;
+  DateTime? _gpsNextAt;
   int _gpsGeneration = 0;
   TrufiBolVehiclePosition? _publishedGpsPosition;
   TrufiBolVehiclePosition? gpsPosition;
@@ -90,7 +111,10 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
     _gpsTimer?.cancel();
     _gpsExpiry?.cancel();
     _publishGps();
-    if (value && !_gpsPermanentFailure) _scheduleGps(Duration.zero);
+    if (value && !_gpsPermanentFailure) {
+      final remaining = _gpsNextAt?.difference(clock()) ?? Duration.zero;
+      _scheduleGps(remaining.isNegative ? Duration.zero : remaining);
+    }
   }
 
   void _scheduleGps(Duration delay) {
@@ -106,27 +130,38 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
     final generation = _gpsGeneration;
     try {
       final snapshot = await config.repository.getVehiclePositions(
-        osm: selection.line.osm,
-        refresh: true,
+        osm: _v2Selection?.osm ?? selection.line.osm,
+        refresh: _v2Selection == null,
       );
       if (!_gpsActive || isClosed || generation != _gpsGeneration) return;
       gpsError = snapshot.refreshError;
       _gpsPermanentFailure = _isPermanentGpsError(gpsError);
-      final direction = switch (selection.line.direction) {
-        'outbound' => 0,
-        'return' => 1,
-        _ => -1,
-      };
-      final plate = normalizeTrufiBolPlate(selection.vehicle.plate);
+      final v2 = _v2Selection;
+      final direction = v2 == null
+          ? switch (selection.line.direction) {
+              'outbound' => 0,
+              'return' => 1,
+              _ => -1,
+            }
+          : null;
+      final plate = normalizeTrufiBolPlate(
+        v2?.vehicle.plate ?? selection.vehicle.plate,
+      );
+      final osm = v2?.osm ?? selection.line.osm;
       final matches = snapshot.data.vehicles
           .where(
             (v) =>
-                v.osmRouteId == selection.line.osm &&
-                v.directionId == direction &&
-                v.plate == plate &&
+                v.osmRouteId == osm &&
+                (direction == null || v.directionId == direction) &&
+                normalizeTrufiBolPlate(v.plate) == plate &&
                 v.freshAt(clock()),
           )
           .toList();
+      if (v2 != null && matches.map((v) => v.directionId).toSet().length > 1) {
+        matches.clear();
+        gpsPosition = null;
+        gpsReceivedAt = null;
+      }
       if (matches.isNotEmpty) {
         matches.sort((a, b) => b.timestamp.compareTo(a.timestamp));
         final newest = matches.first;
@@ -145,21 +180,25 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
       }
     } finally {
       _gpsBusy = false;
+      final retry = gpsError?.retryAt;
+      final normalNext = clock().add(const Duration(seconds: 20));
+      _gpsNextAt = retry != null && retry.isAfter(normalNext)
+          ? retry
+          : normalNext;
       if (_gpsActive &&
           !isClosed &&
           generation == _gpsGeneration &&
           !_gpsPermanentFailure) {
-        final retry = gpsError?.retryAt?.difference(clock());
-        _scheduleGps(
-          retry != null && retry > const Duration(seconds: 20)
-              ? retry
-              : const Duration(seconds: 20),
-        );
+        _scheduleGps(_gpsNextAt!.difference(clock()));
       } else if (_gpsActive &&
           !isClosed &&
           generation != _gpsGeneration &&
           !_gpsPermanentFailure) {
-        _scheduleGps(Duration.zero);
+        _scheduleGps(
+          _v2Selection == null
+              ? Duration.zero
+              : _gpsNextAt!.difference(clock()),
+        );
       }
     }
   }
@@ -199,11 +238,17 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   }
 
   @override
-  bool get active => _source == null ? super.active : _observing;
+  bool get active => _v2Selection != null
+      ? _gpsActive
+      : (_source == null ? super.active : _observing);
 
   @override
   void setActive(bool value) {
     final source = _source;
+    if (_v2Selection != null) {
+      _setGpsActive(value);
+      return;
+    }
     if (source == null) {
       _setGpsActive(value);
       super.setActive(value);
@@ -252,6 +297,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
 
   @override
   Future<void> refresh() {
+    if (_v2Selection != null) return Future.value();
     final source = _source;
     if (source == null) return super.refresh();
     if (isClosed || !_observing) return Future.value();
@@ -259,8 +305,7 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
   }
 
   final HomeScreenTrufiBolConfig config;
-  final TrufiBolVehicleSelection selection;
-  VehicleArrival lastArrival;
+  late VehicleArrival lastArrival;
   DateTime lastSeenAt;
   DateTime lastExpiresAt;
   bool missing = false;

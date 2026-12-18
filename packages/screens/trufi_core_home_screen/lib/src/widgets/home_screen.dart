@@ -18,13 +18,18 @@ import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import 'package:trufi_core_saved_places/trufi_core_saved_places.dart';
 import 'package:trufi_core_search_locations/trufi_core_search_locations.dart';
 import 'package:trufi_core_utils/trufi_core_utils.dart';
+import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 import '../../l10n/home_screen_localizations.dart';
 import '../config/home_screen_config.dart';
 import '../trufibol/home_screen_trufibol_config.dart';
 import '../trufibol/trufibol_panel.dart';
+import '../trufibol/trufibol_v2_approach.dart';
 import '../trufibol/itinerary_departures_cubit.dart';
-import '../trufibol/itinerary_arrivals.dart';
+import '../trufibol/departure_v2_cubit.dart';
+import '../trufibol/departure_v2_preparation.dart';
+import '../trufibol/alternatives_preparation.dart';
+import '../trufibol/itinerary_arrivals_v2.dart';
 import 'live_vehicle_info_panel.dart';
 import 'poi_compact_card.dart';
 import 'live_vehicles_settings_section.dart';
@@ -112,12 +117,39 @@ class _HomeScreenState extends State<HomeScreen>
   List<TrufiMarker> _myLocationMarkers = const [];
   bool _outOfFocus = false;
   List<TrufiLayer> _trufiBolLayers = const [];
+  DepartureV2VehicleSelection? _v2RouteSelection;
+  TrufiBolV2RouteDisplay? _v2RouteDisplay;
   bool _trufiBolOpen = false;
   bool _trufiBolNotices = false;
   HomeScreenTrufiBolConfig? _trufiBolSessionConfig;
   double _trufiBolHeight = 0;
   int _trufiBolSession = 0;
   ItineraryDeparturesCubit? _itineraryDepartures;
+  DepartureV2Cubit? _departuresV2;
+  AlternativesPreparation? _v2Alternatives;
+
+  void _initializeDeparturesV2() {
+    final config = widget.trufiBol;
+    final repository = config?.repository;
+    final resolver = config?.effectiveItineraryResolver;
+    if (config == null ||
+        !config.departuresEnabled ||
+        repository is! TrufiBolDeparturesV2Repository ||
+        resolver == null) {
+      return;
+    }
+    _v2Alternatives = AlternativesPreparation(
+      locationService: _locationService,
+      deviceIdService: SharedPreferencesDeviceIdService(),
+      resolver: resolver,
+    );
+    _departuresV2 = DepartureV2Cubit(
+      preparation: DepartureV2Preparation(_v2Alternatives!),
+      repository: repository as TrufiBolDeparturesV2Repository,
+      clock: config.clock,
+    );
+  }
+
   Object? _trufiBolQueryKey;
   routing.Plan? _trufiBolIdentityPlan;
   Object? _trufiBolPlanPlaces;
@@ -163,27 +195,32 @@ class _HomeScreenState extends State<HomeScreen>
     if (_trufiBolQueryKey == key) return;
     _trufiBolQueryKey = key;
     if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
-    unawaited(
-      _itineraryDepartures?.select(
-            state.isLoading ||
-                    !matchesPlan ||
-                    state.plan == null ||
-                    from == null ||
-                    to == null ||
-                    !(state.plan?.itineraries?.contains(
-                          state.selectedItinerary,
-                        ) ??
-                        false)
-                ? null
-                : state.selectedItinerary,
-          ) ??
-          Future<void>.value(),
-    );
+    final selected =
+        state.isLoading ||
+            !matchesPlan ||
+            state.plan == null ||
+            from == null ||
+            to == null ||
+            !(state.plan?.itineraries?.contains(state.selectedItinerary) ??
+                false)
+        ? null
+        : state.selectedItinerary;
+    if (selected == null || from == null) {
+      _departuresV2?.cancel();
+    } else {
+      unawaited(
+        _departuresV2?.select(
+              itineraries: [selected],
+              origin: LatLng(from.latitude, from.longitude),
+            ) ??
+            Future<void>.value(),
+      );
+    }
     _applyItineraryActivity();
   }
 
   Widget _buildItineraryArrivals(routing.Itinerary itinerary) {
-    final cubit = _itineraryDepartures;
+    final cubit = _departuresV2;
     if (cubit == null ||
         !identical(
           context.read<RoutePlannerCubit>().state.selectedItinerary,
@@ -191,12 +228,7 @@ class _HomeScreenState extends State<HomeScreen>
         )) {
       return const SizedBox.shrink();
     }
-    return ItineraryArrivals(
-      cubit: cubit,
-      onOpen: () {
-        if (cubit.ready) _openTrufiBol();
-      },
-    );
+    return ItineraryArrivalsV2(cubit: cubit, onOpen: _openTrufiBol);
   }
 
   @override
@@ -211,9 +243,11 @@ class _HomeScreenState extends State<HomeScreen>
     if (!identical(oldWidget.trufiBol, widget.trufiBol)) {
       if (_trufiBolOpen) _closeTrufiBol();
       unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
-      _itineraryDepartures = widget.trufiBol == null
-          ? null
-          : ItineraryDeparturesCubit(widget.trufiBol!);
+      unawaited(_departuresV2?.close() ?? Future<void>.value());
+      _v2Alternatives?.dispose();
+      _departuresV2 = null;
+      _v2Alternatives = null;
+      _initializeDeparturesV2();
       _trufiBolQueryKey = null;
       _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
     }
@@ -265,9 +299,7 @@ class _HomeScreenState extends State<HomeScreen>
     _trufiBolForeground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    _itineraryDepartures = widget.trufiBol == null
-        ? null
-        : ItineraryDeparturesCubit(widget.trufiBol!);
+    _initializeDeparturesV2();
     // Listen to location updates
     _locationService.addListener(_onLocationUpdate);
     // Listen to POI selection changes
@@ -725,6 +757,8 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
+    unawaited(_departuresV2?.close() ?? Future<void>.value());
+    _v2Alternatives?.dispose();
     _sharedRouteNotifier?.removeListener(_onSharedRouteChanged);
     _locationService.removeListener(_onLocationUpdate);
     widget.config.poiLayersManager?.removeListener(_onPOISelectionChanged);
@@ -1842,7 +1876,28 @@ class _HomeScreenState extends State<HomeScreen>
       layers.add(
         TrufiLayer(
           id: 'route-lines-layer',
-          lines: _routeLines,
+          lines: [
+            for (final line in _routeLines)
+              if (_v2RouteSelection != null &&
+                  _v2RouteDisplay != null &&
+                  identical(
+                    context.read<RoutePlannerCubit>().state.selectedItinerary,
+                    _v2RouteSelection!.context.itinerary,
+                  ) &&
+                  line.id ==
+                      'leg-${_v2RouteSelection!.context.itinerary.legs.indexWhere((leg) => identical(leg, _v2RouteSelection!.context.leg))}-${_v2RouteSelection!.context.leg.startTime.millisecondsSinceEpoch}')
+                TrufiLine(
+                  id: line.id,
+                  position: _v2RouteDisplay!.main,
+                  color: line.color,
+                  lineWidth: line.lineWidth,
+                  layerLevel: line.layerLevel,
+                  activeDots: line.activeDots,
+                  visible: line.visible,
+                )
+              else
+                line,
+          ],
           layerLevel: 1000,
         ),
       );
@@ -2142,10 +2197,19 @@ class _HomeScreenState extends State<HomeScreen>
                           itineraryDepartures: _trufiBolNotices
                               ? null
                               : _itineraryDepartures,
+                          itineraryDeparturesV2: _trufiBolNotices
+                              ? null
+                              : _departuresV2,
                           locationService: _locationService,
                           onClose: _closeTrufiBol,
                           onHeightChanged: (height) {
                             _trufiBolHeight = height;
+                          },
+                          onV2RouteDisplayChanged: (selection, display) {
+                            if (mounted && _trufiBolOpen) {
+                              _v2RouteSelection = selection;
+                              _v2RouteDisplay = display;
+                            }
                           },
                           onLayersChanged: (layers) {
                             if (mounted && _trufiBolOpen) {
@@ -2208,7 +2272,10 @@ class _HomeScreenState extends State<HomeScreen>
   void _openTrufiBol({bool notices = false}) {
     if (widget.trufiBol == null ||
         _trufiBolOpen ||
-        (!notices && !(_itineraryDepartures?.ready ?? false))) {
+        (!notices &&
+            (_departuresV2 == null ||
+                (_departuresV2!.state.routes.isEmpty &&
+                    !_departuresV2!.state.loading)))) {
       return;
     }
     setState(() {
@@ -2227,6 +2294,8 @@ class _HomeScreenState extends State<HomeScreen>
       _trufiBolOpen = false;
       _trufiBolSessionConfig = null;
       _trufiBolLayers = const [];
+      _v2RouteSelection = null;
+      _v2RouteDisplay = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _applyItineraryActivity();

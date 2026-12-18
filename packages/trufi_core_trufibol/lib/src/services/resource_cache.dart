@@ -16,6 +16,7 @@ class ResourceCache {
     required Duration ttl,
     required Future<T> Function() fetch,
     required bool refresh,
+    Duration Function(T data)? ttlFor,
   }) {
     final old = _values[key] as DataSnapshot<T>?;
     if (!refresh && old != null && !old.isStaleAt(clock())) {
@@ -24,7 +25,7 @@ class ResourceCache {
     final pending = _pending[key] as Future<DataSnapshot<T>>?;
     if (pending != null) return pending;
     final generation = _generation;
-    final future = _load<T>(old, ttl, fetch).then((value) {
+    final future = _load<T>(old, ttl, fetch, ttlFor).then((value) {
       if (generation == _generation && !value.fromCache) {
         _values.remove(key);
         _values[key] = value;
@@ -45,11 +46,16 @@ class ResourceCache {
     DataSnapshot<T>? old,
     Duration ttl,
     Future<T> Function() fetch,
+    Duration Function(T data)? ttlFor,
   ) async {
     try {
       final data = await fetch();
       final now = clock();
-      return DataSnapshot(data: data, fetchedAt: now, expiresAt: now.add(ttl));
+      return DataSnapshot(
+        data: data,
+        fetchedAt: now,
+        expiresAt: now.add(ttlFor?.call(data) ?? ttl),
+      );
     } on TrufiBolException catch (error) {
       if (old != null && error.allowsStale) return old.cached(error: error);
       rethrow;

@@ -101,6 +101,12 @@ class TrufiBolRequestCoordinator {
     _queries[query] = now.add(minimumInterval);
   }
 
+  void deferQuery(String query, Duration duration) {
+    final until = _clock().add(duration);
+    final previous = _queries[query];
+    if (previous == null || until.isAfter(previous)) _queries[query] = until;
+  }
+
   void rejectAuthorization(String credential) => _unauthorized.add(credential);
 
   void rateLimit(Duration duration) {

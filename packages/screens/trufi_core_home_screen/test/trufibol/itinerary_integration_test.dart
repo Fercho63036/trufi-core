@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:trufi_core_base_widgets/trufi_core_base_widgets.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_departures_cubit.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_arrivals.dart';
@@ -119,16 +119,65 @@ FakeTrufiBolRepository itineraryRepository() =>
         ),
       );
 
-class _GeometryFailure implements TrufiBolGeometryResolver {
+class IntegratedV2Repository extends FakeTrufiBolRepository
+    implements TrufiBolDeparturesV2Repository {
+  final requests = <(double, double, List<int>, double?, double?)>[];
+  Completer<DataSnapshot<DepartureV2Response>>? pending;
+  bool fail = false;
+  bool empty = false;
+
   @override
-  Future<TrufiBolRouteGeometry?> resolve(int osm) =>
-      Future.error(StateError('GTFS unavailable'));
+  Future<DataSnapshot<DepartureV2Response>> getDeparturesV2({
+    required double lat,
+    required double lon,
+    required List<int> osm,
+    double? fromLat,
+    double? fromLon,
+    bool refresh = false,
+  }) async {
+    requests.add((lat, lon, List.of(osm), fromLat, fromLon));
+    if (pending case final wait?) return wait.future;
+    if (fail) throw const TrufiBolException(TrufiBolErrorKind.network);
+    return responseFor(osm, lat, lon, empty: empty);
+  }
 }
 
-class _IdentityWithoutGeometry implements TrufiBolItineraryResolver {
-  @override
-  Future<TrufiBolItineraryIdentity?> resolveLeg(routing.Leg leg) async =>
-      const TrufiBolItineraryIdentity(osm: 101);
+DataSnapshot<DepartureV2Response> responseFor(
+  List<int> osm,
+  double lat,
+  double lon, {
+  bool empty = false,
+  String plate = 'V2-123',
+}) {
+  final now = DateTime.now();
+  return DataSnapshot(
+    fetchedAt: now,
+    expiresAt: now.add(const Duration(seconds: 15)),
+    data: DepartureV2Response(
+      time: now,
+      origin: DepartureV2Point(lat: lat, lon: lon),
+      nextUpdateS: 15,
+      results: [
+        for (final id in osm)
+          DepartureV2Result(
+            osm: id,
+            line: '010',
+            to: 'Centro',
+            board: const DepartureV2Point(lat: -17.39, lon: -66.15),
+            next: empty
+                ? const []
+                : [
+                    DepartureV2Vehicle(
+                      plate: plate,
+                      etaMin: 3,
+                      etaTime: '12:00',
+                      distanceM: 50,
+                    ),
+                  ],
+          ),
+      ],
+    ),
+  );
 }
 
 void main() {
@@ -216,200 +265,6 @@ void main() {
       await cubit.close();
     },
   );
-
-  testWidgets(
-    'GPS clips the displayed approach and expiry restores it without extra requests',
-    (tester) async {
-      mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
-      final repo = itineraryRepository();
-      var now = fixtureTime;
-      final pending = Completer<DataSnapshot<TrufiBolGpsSnapshot>>();
-      repo.onGps = (osm) => repo.gpsCalls == 1
-          ? Future.value(
-              gpsSnapshot(now, [
-                TrufiBolVehiclePosition(
-                  plate: '9120SIM',
-                  osmRouteId: osm,
-                  directionId: 1,
-                  lat: -17.391,
-                  lon: -66.151,
-                  timestamp: now,
-                  ageSeconds: 0,
-                ),
-              ]),
-            )
-          : pending.future;
-      final value = itinerary();
-      final store = MemoryHomeRepository()
-        ..plan = routing.Plan(itineraries: [value])
-        ..selected = value
-        ..from = homeFrom
-        ..to = homeTo;
-      final planner = RoutePlannerCubit(
-        repository: store,
-        requestService: ScriptedPlanService(),
-      );
-      await planner.initialize();
-      final moves = await pumpHome(
-        tester,
-        planner,
-        trufiBol: HomeScreenTrufiBolConfig(
-          repository: repo,
-          clock: () => now,
-          geometryResolver: identityResolver(withPrefix: true),
-          gpsTrackingEnabled: true,
-        ),
-      );
-      await tester.tap(find.byType(ItineraryCard));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('View upcoming arrivals'));
-      await tester.tap(find.text('View upcoming arrivals'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Wait for this vehicle'));
-      await tester.tap(find.text('Wait for this vehicle'));
-      await tester.pumpAndSettle();
-      final clipped = moves.layers
-          .firstWhere((l) => l.id == 'trufibol-route-approach')
-          .lines
-          .first
-          .position;
-      expect(clipped.first.latitude, closeTo(-17.391, .00002));
-      expect(clipped.last, boarding);
-      expect(repo.gpsCalls, 1);
-      now = fixtureTime.add(const Duration(seconds: 20));
-      await tester.pump(const Duration(seconds: 20));
-      expect(repo.gpsCalls, 2);
-      now = fixtureTime.add(const Duration(seconds: 91));
-      await tester.pump(const Duration(seconds: 71));
-      await tester.pump();
-      final restored = moves.layers
-          .firstWhere((l) => l.id == 'trufibol-route-approach')
-          .lines
-          .first
-          .position;
-      expect(restored.first.latitude, closeTo(-17.392, .00002));
-      expect(repo.gpsCalls, 2);
-      await tester.pumpWidget(const SizedBox.shrink());
-      pending.complete(gpsSnapshot(now, []));
-      await tester.pump();
-    },
-  );
-
-  for (final (
-        name,
-        gtfsPrefix,
-        osm,
-        direction,
-        validClip,
-        throws,
-        expectedStart,
-      )
-      in [
-        (
-          'GTFS wins over a different valid GeoJSON',
-          true,
-          101,
-          1,
-          true,
-          false,
-          -17.392,
-        ),
-        (
-          'GeoJSON supplies missing GTFS approach',
-          false,
-          101,
-          1,
-          true,
-          false,
-          -17.393,
-        ),
-        (
-          'GeoJSON survives GTFS resolver failure',
-          false,
-          101,
-          1,
-          true,
-          true,
-          -17.393,
-        ),
-        ('wrong OSM is rejected', false, 102, 1, true, false, null),
-        ('wrong direction is rejected', false, 101, 0, true, false, null),
-        ('invalid GeoJSON clip is rejected', false, 101, 1, false, false, null),
-      ]) {
-    testWidgets('approach priority: $name', (tester) async {
-      mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
-      final repo = itineraryRepository();
-      repo.onGeometry = (_) async => snapshot(
-        TrufiBolRouteGeometries(
-          attribution: '© OpenStreetMap contributors',
-          routes: [
-            TrufiBolRouteGeometryFeature(
-              osmRouteId: osm,
-              directionId: direction,
-              points: validClip
-                  ? [(-66.153, -17.393), (-66.15, -17.39), (-66.14, -17.38)]
-                  : [(-66.17, -17.42), (-66.16, -17.41)],
-            ),
-          ],
-        ),
-      );
-      final value = itinerary();
-      final store = MemoryHomeRepository()
-        ..plan = routing.Plan(itineraries: [value])
-        ..selected = value
-        ..from = homeFrom
-        ..to = homeTo;
-      final planner = RoutePlannerCubit(
-        repository: store,
-        requestService: ScriptedPlanService(),
-      );
-      await planner.initialize();
-      final moves = await pumpHome(
-        tester,
-        planner,
-        trufiBol: HomeScreenTrufiBolConfig(
-          repository: repo,
-          clock: () => fixtureTime,
-          geometryResolver: throws
-              ? _GeometryFailure()
-              : identityResolver(withPrefix: gtfsPrefix),
-          itineraryResolver: throws ? _IdentityWithoutGeometry() : null,
-          gpsTrackingEnabled: true,
-        ),
-      );
-      final originalLines = moves.layers
-          .where((layer) => !layer.id.startsWith('trufibol'))
-          .expand((layer) => layer.lines)
-          .toList();
-      await tester.tap(find.byType(ItineraryCard));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('View upcoming arrivals'));
-      await tester.tap(find.text('View upcoming arrivals'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Wait for this vehicle'));
-      await tester.tap(find.text('Wait for this vehicle'));
-      await tester.pumpAndSettle();
-      final approach = moves.layers
-          .where((layer) => layer.id == 'trufibol-route-approach')
-          .toList();
-      if (expectedStart == null) {
-        expect(approach, isEmpty);
-      } else {
-        expect(approach, hasLength(1));
-        final points = approach.single.lines.single.position;
-        expect(points.first.latitude, closeTo(expectedStart, .00001));
-        expect(points.last, boarding);
-      }
-      expect(
-        moves.layers
-            .where((layer) => !layer.id.startsWith('trufibol'))
-            .expand((layer) => layer.lines),
-        originalLines,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await planner.close();
-    });
-  }
 
   test('Leg identity survives JSON and copy; old JSON carries no identity', () {
     final leg = transit().copyWith(tripId: 'trip-a');
@@ -660,169 +515,21 @@ void main() {
     },
   );
 
-  for (final (withPrefix, offsetStart) in [
-    (false, false),
-    (true, false),
-    (true, true),
-  ]) {
-    testWidgets(
-      'selected card and detail share query; waiting returns to same detail and layers prefix=$withPrefix offset=$offsetStart',
-      (tester) async {
-        mockGeolocatorWithFix(const LatLng(-17.395, -66.16));
-        final repo = itineraryRepository();
-        final value = itinerary(
-          legs: offsetStart
-              ? [
-                  transit().copyWith(
-                    decodedPoints: [
-                      LatLng(boarding.latitude + .00005, boarding.longitude),
-                      alighting,
-                    ],
-                  ),
-                ]
-              : null,
-        );
-        final store = MemoryHomeRepository()
-          ..plan = routing.Plan(itineraries: [value])
-          ..selected = value
-          ..from = homeFrom
-          ..to = homeTo;
-        final planner = RoutePlannerCubit(
-          repository: store,
-          requestService: ScriptedPlanService(),
-        );
-        await planner.initialize();
-        final navigated = <routing.Itinerary>[];
-        final moves = await pumpHome(
-          tester,
-          planner,
-          trufiBol: HomeScreenTrufiBolConfig(
-            repository: repo,
-            clock: () => fixtureTime,
-            geometryResolver: identityResolver(withPrefix: withPrefix),
-          ),
-          onStartNavigation: navigated.add,
-        );
-        expect(find.byTooltip('Upcoming arrivals'), findsNothing);
-        expect(repo.calls.single.osm, 101);
-        expect(find.text('View upcoming arrivals'), findsOneWidget);
-        expect(find.byType(ItineraryCard), findsOneWidget);
-        final duration = planner.state.selectedItinerary!.duration;
-        await tester.tap(find.text('Go'));
-        expect(navigated, [same(value)]);
-        await tester.tap(find.byType(ItineraryCard));
-        await tester.pumpAndSettle();
-        expect(find.byType(ItineraryDetailContent), findsOneWidget);
-        expect(repo.calls, hasLength(1));
-        final originalLines = moves.layers
-            .where((l) => !l.id.startsWith('trufibol'))
-            .expand((l) => l.lines)
-            .toList();
-        final originalMarkers = moves.layers
-            .where((l) => !l.id.startsWith('trufibol'))
-            .expand((l) => l.markers)
-            .toList();
-        await tester.ensureVisible(find.text('View upcoming arrivals'));
-        await tester.tap(find.text('View upcoming arrivals'));
-        await tester.pumpAndSettle();
-        expect(find.byType(TrufiBolPanel), findsOneWidget);
-        expect(moves.layers.any((l) => l.id == 'trufibol-boarding'), isFalse);
-        expect(repo.calls, hasLength(1));
-        await tester.ensureVisible(find.text('Wait for this vehicle'));
-        await tester.tap(find.text('Wait for this vehicle'));
-        await tester.pumpAndSettle();
-        final tracking = tester.widget<VehicleTrackingPanel>(
-          find.byType(VehicleTrackingPanel),
-        );
-        expect(repo.calls, hasLength(1));
-        expect(tracking.cubit.selection.plannedBoardingPoint, boarding);
-        expect(tracking.cubit.selection.useOriginReference, isFalse);
-        expect(repo.calls.last.radius, isNull);
-        expect(repo.calls.last.lat, boarding.latitude);
-        final extensions = moves.layers
-            .where((l) => l.id == 'trufibol-route-approach')
-            .toList();
-        expect(extensions.length, withPrefix ? 1 : 0);
-        expect(moves.layers.any((l) => l.id == 'trufibol-boarding'), isFalse);
-        expect(moves.layers.any((l) => l.id == 'trufibol-route'), isFalse);
-        expect(
-          moves.layers
-              .where((l) => !l.id.startsWith('trufibol'))
-              .expand((l) => l.lines),
-          originalLines,
-        );
-        expect(
-          moves.layers
-              .where((l) => !l.id.startsWith('trufibol'))
-              .expand((l) => l.markers),
-          originalMarkers,
-        );
-        if (withPrefix) {
-          expect(extensions.single.lines.single.position.last, boarding);
-          expect(extensions.single.lines.single.lineWidth, 3);
-          expect(originalLines.first.lineWidth, 6);
-          expect(
-            extensions.single.lines.single.color,
-            const Color(0xFF7E57C2).withValues(alpha: .45),
-          );
-          final staticPoints = extensions.single.lines.single.position.toList();
-          await tester.pump(const Duration(seconds: 16));
-          expect(
-            moves.layers
-                .firstWhere((l) => l.id == 'trufibol-route-approach')
-                .lines
-                .single
-                .position,
-            staticPoints,
-          );
-          await tester.ensureVisible(find.text('Change vehicle or point'));
-          await tester.tap(find.text('Change vehicle or point'));
-          await tester.pumpAndSettle();
-          expect(
-            moves.layers
-                .expand((l) => l.lines)
-                .where((l) => l.id.startsWith('trufibol')),
-            isEmpty,
-          );
-          await tester.ensureVisible(find.text('Wait for this vehicle'));
-          await tester.tap(find.text('Wait for this vehicle'));
-          await tester.pumpAndSettle();
-          expect(
-            moves.layers.any((l) => l.id == 'trufibol-route-approach'),
-            isTrue,
-          );
-          expect(repo.calls, hasLength(2));
-        }
-        expect(
-          moves.layers.any(
-            (layer) =>
-                layer.lines.isNotEmpty && !layer.id.startsWith('trufibol'),
-          ),
-          isTrue,
-        );
-        await tester.ensureVisible(find.text('Stop waiting'));
-        await tester.tap(find.text('Stop waiting'));
-        await tester.pumpAndSettle();
-        expect(find.byType(ItineraryDetailContent), findsOneWidget);
-        expect(repo.calls, hasLength(withPrefix ? 2 : 1));
-        expect(planner.state.selectedItinerary, same(value));
-        expect(planner.state.selectedItinerary!.duration, duration);
-        expect(planner.state.fromPlace, homeFrom);
-        expect(planner.state.toPlace, homeTo);
-        expect(
-          moves.layers.where((layer) => layer.id.startsWith('trufibol')),
-          isEmpty,
-        );
-        await tester.pumpWidget(const SizedBox.shrink());
-        await planner.close();
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
   testWidgets(
     'origin/destination changes cancel old plan queries until a new search completes',
     (tester) async {
-      final repo = itineraryRepository();
+      var permissionRequests = 0;
+      var positionRequests = 0;
+      const geolocator = MethodChannel('flutter.baseflow.com/geolocator');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(geolocator, (call) async {
+        if (call.method == 'requestPermission') permissionRequests++;
+        if (call.method == 'getCurrentPosition') positionRequests++;
+        return false;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(geolocator, null));
+      final repo = IntegratedV2Repository();
       final value = itinerary();
       final store = MemoryHomeRepository()
         ..plan = routing.Plan(itineraries: [value])
@@ -838,19 +545,30 @@ void main() {
       );
       await planner.initialize();
       await pumpHome(tester, planner, trufiBol: itineraryConfig(repo));
-      expect(repo.calls, hasLength(1));
+      expect(repo.requests, hasLength(1));
+      expect(repo.requests.single.$1, homeFrom.latitude);
+      expect(repo.requests.single.$2, homeFrom.longitude);
+      expect(repo.requests.single.$3, [101]);
+      expect(repo.requests.single.$4, isNull);
+      expect(repo.requests.single.$5, isNull);
+      expect(permissionRequests, 0);
+      expect(positionRequests, 0);
       await planner.setFromPlace(homeTo);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 21));
-      expect(repo.calls, hasLength(1));
+      expect(repo.requests, hasLength(1));
       expect(find.text('View upcoming arrivals'), findsNothing);
       await planner.setToPlace(homeFrom);
       await tester.pumpAndSettle();
-      expect(repo.calls, hasLength(1));
+      expect(repo.requests, hasLength(1));
       await planner.fetchPlan();
       await tester.pumpAndSettle();
       expect(service.calls, 1);
-      expect(repo.calls, hasLength(2));
+      expect(repo.requests, hasLength(2));
+      expect(repo.requests.last.$1, homeTo.latitude);
+      expect(repo.requests.last.$3, [101]);
+      expect(permissionRequests, 0);
+      expect(positionRequests, 0);
       expect(find.text('View upcoming arrivals'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await planner.close();
@@ -861,18 +579,9 @@ void main() {
     testWidgets(
       'Go remains available with ${failed ? 'errors' : 'no arrivals'}',
       (tester) async {
-        final repo = itineraryRepository();
-        repo.onDeparture = (call) async {
-          if (failed) throw const TrufiBolException(TrufiBolErrorKind.network);
-          return snapshot(
-            DepartureResponse(
-              ok: true,
-              time: fixtureTime,
-              origin: DepartureOrigin(lat: call.lat, lon: call.lon, radiusM: 0),
-              lines: [],
-            ),
-          );
-        };
+        final repo = IntegratedV2Repository()
+          ..fail = failed
+          ..empty = !failed;
         final value = itinerary();
         final store = MemoryHomeRepository()
           ..plan = routing.Plan(itineraries: [value])
@@ -891,6 +600,14 @@ void main() {
           trufiBol: itineraryConfig(repo),
           onStartNavigation: navigated.add,
         );
+        expect(repo.requests, hasLength(1));
+        final l10n = HomeScreenLocalizations.of(
+          tester.element(find.byType(HomeScreen)),
+        );
+        expect(
+          find.text(failed ? l10n.trufiBolError : l10n.trufiBolEmpty),
+          findsWidgets,
+        );
         await tester.tap(find.text('Go'));
         expect(navigated, [same(value)]);
         expect(
@@ -904,9 +621,9 @@ void main() {
   }
 
   testWidgets(
-    'only selected variant queries; walking clears arrivals and background pauses polling',
+    'only selected variant queries; walking clears arrivals and does not poll',
     (tester) async {
-      final repo = itineraryRepository();
+      final repo = IntegratedV2Repository();
       final first = itinerary();
       final second = itinerary(
         legs: [
@@ -937,16 +654,21 @@ void main() {
         planner,
         trufiBol: itineraryConfig(repo, clock: tester.binding.clock.now),
       );
-      expect(repo.calls.map((call) => call.osm), [101]);
+      expect(repo.requests.map((call) => call.$3), [
+        [101],
+      ]);
       await planner.selectItinerary(second);
       await tester.pumpAndSettle();
-      expect(repo.calls.map((call) => call.osm), [101, 102]);
+      expect(repo.requests.map((call) => call.$3), [
+        [101],
+        [102],
+      ]);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 40));
-      expect(repo.calls, hasLength(2));
+      expect(repo.requests, hasLength(2));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(repo.calls, hasLength(3));
+      expect(repo.requests, hasLength(2));
       final navigator = Navigator.of(tester.element(find.byType(HomeScreen)));
       unawaited(
         navigator.push<void>(
@@ -956,107 +678,87 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final count = repo.calls.length;
+      final count = repo.requests.length;
       await tester.pump(const Duration(seconds: 40));
-      expect(repo.calls, hasLength(count));
+      expect(repo.requests, hasLength(count));
       navigator.pop();
       await tester.pumpAndSettle();
-      expect(repo.calls, hasLength(count + 1));
+      expect(repo.requests, hasLength(count));
       await planner.selectItinerary(walk);
       await tester.pumpAndSettle();
-      final finalCount = repo.calls.length;
+      final finalCount = repo.requests.length;
       await tester.pump(const Duration(seconds: 40));
-      expect(repo.calls, hasLength(finalCount));
+      expect(repo.requests, hasLength(finalCount));
       expect(find.text('View upcoming arrivals'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await planner.close();
     },
   );
 
-  testWidgets(
-    'changing itinerary during waiting cancels its observation and late reply',
-    (tester) async {
-      final repo = itineraryRepository();
-      final first = itinerary();
-      final second = itinerary(
-        legs: [
-          transit(ids: ['trip-b'], shapeId: 'shape-b').copyWith(
-            fromPlace: const routing.Place(
-              name: 'Other',
-              lat: -17.38,
-              lon: -66.15,
-            ),
-          ),
-        ],
-      );
-      final store = MemoryHomeRepository()
-        ..plan = routing.Plan(itineraries: [first, second])
-        ..selected = first
-        ..from = homeFrom
-        ..to = homeTo;
-      final planner = RoutePlannerCubit(
-        repository: store,
-        requestService: ScriptedPlanService(),
-      );
-      await planner.initialize();
-      final moves = await pumpHome(
-        tester,
-        planner,
-        trufiBol: HomeScreenTrufiBolConfig(
-          repository: repo,
-          clock: () => fixtureTime,
-          geometryResolver: identityResolver(withPrefix: true),
-        ),
-      );
-      await tester.tap(find.byType(ItineraryCard).first);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('View upcoming arrivals'));
-      await tester.tap(find.text('View upcoming arrivals'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Wait for this vehicle'));
-      await tester.tap(find.text('Wait for this vehicle'));
-      await tester.pumpAndSettle();
-      expect(repo.calls, hasLength(1));
-      expect(
-        moves.layers.any((l) => l.id == 'trufibol-route-approach'),
-        isTrue,
-      );
-      final tracking = tester
-          .widget<VehicleTrackingPanel>(find.byType(VehicleTrackingPanel))
-          .cubit;
-      final pending = Completer<DataSnapshot<DepartureResponse>>();
-      final original = repo.onDeparture!;
-      repo.onDeparture = (call) =>
-          call.osm == 101 ? pending.future : original(call);
-      await tester.pump(const Duration(seconds: 20));
-      expect(repo.calls, hasLength(2));
-      await planner.selectItinerary(second);
-      await tester.pumpAndSettle();
-      expect(find.byType(VehicleTrackingPanel), findsNothing);
-      expect(tracking.isClosed, isTrue);
-      expect(moves.layers.where((l) => l.id.startsWith('trufibol')), isEmpty);
-      expect(repo.calls, hasLength(2));
-      pending.complete(snapshot(departure()));
-      await tester.pumpAndSettle();
-      expect(repo.calls.map((call) => call.osm), [101, 101, 102]);
-      expect(repo.maxActive, 1);
-      expect(moves.layers.where((l) => l.id.startsWith('trufibol')), isEmpty);
-      expect(planner.state.selectedItinerary, same(second));
-      await tester.pumpWidget(const SizedBox.shrink());
-      final count = repo.calls.length;
-      await tester.pump(const Duration(minutes: 1));
-      expect(repo.calls, hasLength(count));
-      await planner.close();
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('changing itinerary discards a late V2 response', (tester) async {
+    final repo = IntegratedV2Repository();
+    final first = itinerary();
+    final second = itinerary(
+      legs: [
+        transit(ids: ['trip-b'], shapeId: 'shape-b'),
+      ],
+    );
+    final store = MemoryHomeRepository()
+      ..plan = routing.Plan(itineraries: [first, second])
+      ..selected = first
+      ..from = homeFrom
+      ..to = homeTo;
+    final planner = RoutePlannerCubit(
+      repository: store,
+      requestService: ScriptedPlanService(),
+    );
+    await planner.initialize();
+    await pumpHome(tester, planner, trufiBol: itineraryConfig(repo));
+    expect(repo.requests.map((r) => r.$3), [
+      [101],
+    ]);
+    final pending = Completer<DataSnapshot<DepartureV2Response>>();
+    repo.pending = pending;
+    final l10n = HomeScreenLocalizations.of(
+      tester.element(find.byType(HomeScreen)),
+    );
+    await tester.tap(find.byTooltip(l10n.trufiBolRefresh).first);
+    await tester.pump();
+    expect(repo.requests, hasLength(2));
+    repo.pending = null;
+    await planner.selectItinerary(second);
+    await tester.pumpAndSettle();
+    expect(repo.requests.map((r) => r.$3), [
+      [101],
+      [101],
+      [102],
+    ]);
+    expect(find.textContaining('V2-123'), findsWidgets);
+    pending.complete(
+      responseFor(
+        [101],
+        homeFrom.latitude,
+        homeFrom.longitude,
+        plate: 'OLD-PLATE',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('V2-123'), findsWidgets);
+    expect(find.textContaining('OLD-PLATE'), findsNothing);
+    await tester.tap(find.byType(ItineraryCard).last);
+    await tester.pumpAndSettle();
+    expect(find.text('View upcoming arrivals'), findsOneWidget);
+    expect(repo.requests, hasLength(3));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await planner.close();
+  });
 
   for (final language in ['en', 'es', 'de']) {
     for (final dark in [false, true]) {
       testWidgets(
-        'itinerary arrivals and waiting fit $language dark=$dark at 360px and 2x text',
+        'V2 itinerary arrivals fit $language dark=$dark at 360px and 2x text',
         (tester) async {
-          final repo = itineraryRepository();
+          final repo = IntegratedV2Repository();
           final value = itinerary();
           final store = MemoryHomeRepository()
             ..plan = routing.Plan(itineraries: [value])
@@ -1084,26 +786,21 @@ void main() {
           await tester.ensureVisible(find.text(l10n.trufiBolViewArrivals));
           await tester.tap(find.text(l10n.trufiBolViewArrivals));
           await tester.pumpAndSettle();
-          final sheet = tester.widget<TrufiBottomSheet>(
-            find.descendant(
-              of: find.byType(TrufiBolPanel),
-              matching: find.byType(TrufiBottomSheet),
-            ),
-          );
-          sheet.controller!.jumpTo(.85);
-          await tester.pumpAndSettle();
+          expect(find.byType(TrufiBolPanel), findsOneWidget);
+          expect(find.textContaining('V2-123'), findsWidgets);
+          expect(find.text(l10n.trufiBolSelect), findsOneWidget);
           await tester.ensureVisible(find.text(l10n.trufiBolSelect));
           await tester.pumpAndSettle();
           await tester.tap(find.text(l10n.trufiBolSelect));
           await tester.pumpAndSettle();
-          expect(find.byType(VehicleTrackingPanel), findsOneWidget);
+          expect(find.text(l10n.trufiBolChange), findsOneWidget);
+          expect(find.textContaining('V2-123'), findsWidgets);
           expect(tester.takeException(), isNull);
           await tester.tap(find.byTooltip(l10n.trufiBolClose));
           await tester.pumpAndSettle();
           expect(find.byType(ItineraryCard), findsOneWidget);
           await tester.pumpWidget(const SizedBox.shrink());
           await planner.close();
-          expect(tester.takeException(), isNull);
         },
       );
     }
