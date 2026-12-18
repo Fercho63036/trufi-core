@@ -46,6 +46,7 @@ class TrufiBolPanel extends StatefulWidget {
     this.hostAlive,
     this.onClose,
     this.onMailbox,
+    this.onTripCompleted,
     this.onHeightChanged,
     this.onV2RouteDisplayChanged,
   });
@@ -63,6 +64,7 @@ class TrufiBolPanel extends StatefulWidget {
   final bool noticesOnly;
   final VoidCallback? onClose;
   final VoidCallback? onMailbox;
+  final ValueChanged<DepartureV2VehicleSelection>? onTripCompleted;
   final ValueChanged<double>? onHeightChanged;
   final ValueListenable<bool>? hostAlive;
 
@@ -884,6 +886,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                         cubit: widget.itineraryDeparturesV2!,
                         onStop: _closePanel,
                         tracking: _trackedV2 == null ? null : _tracking,
+                        onTripCompleted: widget.onTripCompleted,
                       )
                     : ItineraryArrivalsV2(
                         cubit: widget.itineraryDeparturesV2!,

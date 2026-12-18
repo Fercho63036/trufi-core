@@ -240,11 +240,13 @@ class DepartureV2SelectedVehiclePanel extends StatefulWidget {
     required this.cubit,
     required this.onStop,
     this.tracking,
+    this.onTripCompleted,
   });
 
   final DepartureV2Cubit cubit;
   final VoidCallback onStop;
   final VehicleTrackingCubit? tracking;
+  final ValueChanged<DepartureV2VehicleSelection>? onTripCompleted;
 
   @override
   State<DepartureV2SelectedVehiclePanel> createState() =>
@@ -337,6 +339,11 @@ class _DepartureV2SelectedVehiclePanelState
                 Text(l10n.trufiBolLocationUnavailable),
               if (selected.missing) Text(l10n.trufiBolNotFound),
               if (stale) Text(l10n.trufiBolStale),
+              if (widget.onTripCompleted != null)
+                TextButton(
+                  onPressed: () => widget.onTripCompleted!(selected),
+                  child: const Text('Finalicé mi viaje'),
+                ),
               Wrap(
                 spacing: 8,
                 children: [

@@ -14,18 +14,24 @@ class MailboxTypes {
   MailboxTypes({
     required List<MailboxChoice> kinds,
     required List<MailboxChoice> complaintTypes,
-  }) : kinds = List.unmodifiable(
+    List<MailboxChoice> ratingAspects = const [],
+  }) : ratingAvailable = kinds.any((choice) => choice.code == 'calificacion'),
+       ratingAspects = List.unmodifiable(ratingAspects),
+       kinds = List.unmodifiable(
          kinds.where((choice) => choice.code != 'calificacion'),
        ),
        complaintTypes = List.unmodifiable(complaintTypes);
   final List<MailboxChoice> kinds;
   final List<MailboxChoice> complaintTypes;
+  final List<MailboxChoice> ratingAspects;
+  final bool ratingAvailable;
 
   factory MailboxTypes.fromJson(Map<String, dynamic> json) {
     if (json.containsKey('ok')) fields.requireOk(json);
     return MailboxTypes(
       kinds: _choices(json, 'kinds'),
       complaintTypes: _choices(json, 'reclamo_types'),
+      ratingAspects: _choices(json, 'rating_aspects'),
     );
   }
 
@@ -58,10 +64,31 @@ class MailboxTracePoint {
       lat.isFinite && lon.isFinite && lat.abs() <= 90 && lon.abs() <= 180;
 }
 
+class MailboxRating {
+  MailboxRating({required this.stars, Map<String, int> aspects = const {}})
+    : aspects = Map.unmodifiable(aspects);
+  final int stars;
+  final Map<String, int> aspects;
+
+  bool validFor(MailboxTypes types) =>
+      stars >= 1 &&
+      stars <= 5 &&
+      aspects.entries.every(
+        (entry) =>
+            entry.key != 'stars' &&
+            types.ratingAspects.any((choice) => choice.code == entry.key) &&
+            entry.value >= 1 &&
+            entry.value <= 5,
+      );
+
+  Map<String, int> toJson() => {'stars': stars, ...aspects};
+}
+
 class MailboxReport {
   MailboxReport({
     required this.kind,
     this.type,
+    this.rating,
     this.text,
     List<MailboxTracePoint> trace = const [],
     this.ts,
@@ -75,6 +102,7 @@ class MailboxReport {
     this.email,
   }) : trace = List.unmodifiable(trace);
   final String kind;
+  final MailboxRating? rating;
   final String? type, text, plate, name, phone, email;
   final List<MailboxTracePoint> trace;
   final DateTime? ts;
@@ -85,8 +113,12 @@ class MailboxReport {
   Map<String, Object> toJson(DateTime now, MailboxTypes types) {
     bool validTime(DateTime time, Duration age) =>
         !time.isAfter(now) && now.difference(time) <= age;
-    if (!types.kinds.any((choice) => choice.code == kind) ||
-        kind == 'calificacion' ||
+    if (!(kind == 'calificacion'
+            ? types.ratingAvailable
+            : types.kinds.any((choice) => choice.code == kind)) ||
+        (kind == 'calificacion'
+            ? rating == null || !rating!.validFor(types)
+            : rating != null) ||
         (kind == 'reclamo' &&
             !types.complaintTypes.any((choice) => choice.code == type)) ||
         (text?.runes.length ?? 0) > 2000 ||
@@ -110,6 +142,7 @@ class MailboxReport {
     return {
       'kind': kind,
       if (kind == 'reclamo') 'type': type!,
+      if (rating != null) 'rating': rating!.toJson(),
       if (text != null && text!.trim().isNotEmpty) 'text': text!.trim(),
       if (trace.isNotEmpty) 'trace': trace.map((p) => p.toJson()).toList(),
       if (trace.isEmpty && ts != null) 'ts': ts!.toUtc().toIso8601String(),

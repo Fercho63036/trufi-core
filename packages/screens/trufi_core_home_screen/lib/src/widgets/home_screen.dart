@@ -25,6 +25,8 @@ import '../config/home_screen_config.dart';
 import '../trufibol/home_screen_trufibol_config.dart';
 import '../trufibol/trufibol_panel.dart';
 import '../trufibol/mailbox_v2_panel.dart';
+import '../trufibol/pending_trip_rating.dart';
+import '../trufibol/trip_rating_panel.dart';
 import '../trufibol/trufibol_v2_approach.dart';
 import '../trufibol/itinerary_departures_cubit.dart';
 import '../trufibol/departure_v2_cubit.dart';
@@ -128,6 +130,10 @@ class _HomeScreenState extends State<HomeScreen>
   ModalRoute<void>? _mailboxRoute;
   bool _mailboxOpening = false;
   int _mailboxGeneration = 0;
+  final _ratingStore = PendingTripRatingStore();
+  PendingTripRating? _pendingRating;
+  bool _ratingOpening = false;
+  bool _ratingLoaded = false;
   ItineraryDeparturesCubit? _itineraryDepartures;
   DepartureV2Cubit? _departuresV2;
   AlternativesPreparation? _v2Alternatives;
@@ -341,6 +347,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (!mounted) return;
       _syncVehicleEtas(context.read<RoutePlannerCubit>().state);
       _syncItineraryDepartures(context.read<RoutePlannerCubit>().state);
+      _restorePendingRating();
     });
   }
 
@@ -2238,6 +2245,11 @@ class _HomeScreenState extends State<HomeScreen>
                                   is TrufiBolMailboxRepository
                               ? _openMailbox
                               : null,
+                          onTripCompleted:
+                              widget.trufiBol?.repository
+                                  is TrufiBolMailboxRepository
+                              ? _completeTrip
+                              : null,
                           onHeightChanged: (height) {
                             _trufiBolHeight = height;
                           },
@@ -2303,6 +2315,94 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
     return hide(child);
+  }
+
+  Future<void> _restorePendingRating() async {
+    if (widget.trufiBol?.repository is! TrufiBolMailboxRepository) return;
+    try {
+      final pending = await _ratingStore.read();
+      if (!mounted) return;
+      setState(() {
+        _pendingRating = pending;
+        _ratingLoaded = true;
+      });
+      if (pending != null) await _openPendingRating();
+    } catch (_) {
+      if (mounted) setState(() => _ratingLoaded = false);
+    }
+  }
+
+  Future<void> _completeTrip(DepartureV2VehicleSelection selection) async {
+    if (_ratingOpening) return;
+    if (!_ratingLoaded) {
+      await _restorePendingRating();
+      if (!mounted || !_ratingLoaded) return;
+    }
+    if (_pendingRating != null) {
+      await _openPendingRating();
+      return;
+    }
+    if (!identical(_departuresV2?.state.selectedVehicle, selection) ||
+        selection.osm <= 0 ||
+        selection.vehicle.plate.trim().isEmpty) {
+      return;
+    }
+    final pending = PendingTripRating(
+      osm: selection.osm,
+      plate: selection.vehicle.plate,
+      line: selection.result.line,
+    );
+    _ratingOpening = true;
+    try {
+      await _ratingStore.write(pending);
+      if (!mounted) return;
+      setState(() => _pendingRating = pending);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo guardar la calificación pendiente.'),
+          ),
+        );
+      }
+      return;
+    } finally {
+      _ratingOpening = false;
+    }
+    if (mounted) await _openPendingRating();
+  }
+
+  Future<void> _openPendingRating() async {
+    final pending = _pendingRating;
+    final config = widget.trufiBol;
+    final repository = config?.repository;
+    if (_ratingOpening ||
+        pending == null ||
+        config == null ||
+        repository is! TrufiBolMailboxRepository) {
+      return;
+    }
+    _ratingOpening = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        enableDrag: false,
+        useSafeArea: true,
+        builder: (_) => TripRatingPanel(
+          repository: repository as TrufiBolMailboxRepository,
+          clock: config.clock,
+          pending: pending,
+          store: _ratingStore,
+          onChanged: (value) {
+            if (mounted) setState(() => _pendingRating = value);
+          },
+        ),
+      );
+    } finally {
+      _ratingOpening = false;
+    }
   }
 
   void _closeMailbox() {
@@ -2475,6 +2575,15 @@ class _HomeScreenState extends State<HomeScreen>
                   tooltip: 'Buzón del pasajero',
                   onPressed: _openMailbox,
                   icon: const Icon(Icons.feedback_outlined),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (_pendingRating != null &&
+                  widget.trufiBol?.repository is TrufiBolMailboxRepository) ...[
+                IconButton.filledTonal(
+                  tooltip: 'Calificación pendiente',
+                  onPressed: _openPendingRating,
+                  icon: const Icon(Icons.star_outline),
                 ),
                 const SizedBox(height: 8),
               ],
