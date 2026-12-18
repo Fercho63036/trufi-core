@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
-import 'package:trufi_core_home_screen/src/trufibol/notices_panel.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 import 'fakes.dart';

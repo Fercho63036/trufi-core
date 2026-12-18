@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/itinerary_arrivals_v2.dart';
-import 'package:trufi_core_home_screen/src/trufibol/nearby_departures_panel.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_panel.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_approach_progress.dart';
 import 'package:trufi_core_home_screen/src/trufibol/trufibol_v2_approach.dart';

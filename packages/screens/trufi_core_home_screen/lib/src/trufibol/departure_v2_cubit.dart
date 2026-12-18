@@ -205,8 +205,9 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
         !_foreground ||
         isClosed ||
         state.loading ||
-        _batches.isEmpty)
+        _batches.isEmpty) {
       return;
+    }
     final error = state.error;
     if (error != null && !error.allowsStale) return;
     var due = (_lastAttempt ?? clock()).add(const Duration(seconds: 15));
@@ -237,8 +238,9 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
   DepartureV2RouteContext? _contextFor(int osm) {
     for (final context in _contexts) {
       if (context.identity.osm == osm &&
-          identical(context.itinerary, _activeItinerary))
+          identical(context.itinerary, _activeItinerary)) {
         return context;
+      }
     }
     return null;
   }
@@ -253,8 +255,9 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
   void setActiveItinerary(Itinerary itinerary) {
     if (isClosed ||
         identical(_activeItinerary, itinerary) ||
-        !_itineraries.any((item) => identical(item, itinerary)))
+        !_itineraries.any((item) => identical(item, itinerary))) {
       return;
+    }
     _activeItinerary = itinerary;
     emit(
       DepartureV2State(

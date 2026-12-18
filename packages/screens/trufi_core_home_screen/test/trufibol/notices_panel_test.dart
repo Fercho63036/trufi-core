@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
-import 'package:trufi_core_home_screen/src/trufibol/notices_panel.dart';
-import 'package:trufi_core_home_screen/src/trufibol/trufibol_polling_cubit.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 
 import 'fakes.dart';
