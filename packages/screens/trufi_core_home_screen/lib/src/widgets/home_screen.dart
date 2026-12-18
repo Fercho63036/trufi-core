@@ -24,6 +24,7 @@ import '../../l10n/home_screen_localizations.dart';
 import '../config/home_screen_config.dart';
 import '../trufibol/home_screen_trufibol_config.dart';
 import '../trufibol/trufibol_panel.dart';
+import '../trufibol/mailbox_v2_panel.dart';
 import '../trufibol/trufibol_v2_approach.dart';
 import '../trufibol/itinerary_departures_cubit.dart';
 import '../trufibol/departure_v2_cubit.dart';
@@ -124,6 +125,9 @@ class _HomeScreenState extends State<HomeScreen>
   HomeScreenTrufiBolConfig? _trufiBolSessionConfig;
   double _trufiBolHeight = 0;
   int _trufiBolSession = 0;
+  ModalRoute<void>? _mailboxRoute;
+  bool _mailboxOpening = false;
+  int _mailboxGeneration = 0;
   ItineraryDeparturesCubit? _itineraryDepartures;
   DepartureV2Cubit? _departuresV2;
   AlternativesPreparation? _v2Alternatives;
@@ -260,6 +264,7 @@ class _HomeScreenState extends State<HomeScreen>
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.trufiBol, widget.trufiBol)) {
+      _closeMailbox();
       if (_trufiBolOpen) _closeTrufiBol();
       unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
       unawaited(_departuresV2?.close() ?? Future<void>.value());
@@ -774,6 +779,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _closeMailbox();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_itineraryDepartures?.close() ?? Future<void>.value());
     unawaited(_departuresV2?.close() ?? Future<void>.value());
@@ -2220,7 +2226,18 @@ class _HomeScreenState extends State<HomeScreen>
                               ? null
                               : _departuresV2,
                           locationService: _locationService,
+                          noticesOrigin: state.fromPlace == null
+                              ? null
+                              : LatLng(
+                                  state.fromPlace!.latitude,
+                                  state.fromPlace!.longitude,
+                                ),
                           onClose: _closeTrufiBol,
+                          onMailbox:
+                              widget.trufiBol?.repository
+                                  is TrufiBolMailboxRepository
+                              ? _openMailbox
+                              : null,
                           onHeightChanged: (height) {
                             _trufiBolHeight = height;
                           },
@@ -2286,6 +2303,66 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
     return hide(child);
+  }
+
+  void _closeMailbox() {
+    _mailboxGeneration++;
+    final route = _mailboxRoute;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+  }
+
+  Future<void> _openMailbox() async {
+    if (_mailboxOpening) return;
+    final config = widget.trufiBol;
+    final repository = config?.repository;
+    if (config == null || repository is! TrufiBolMailboxRepository) return;
+    final cubit = _departuresV2;
+    final selected = cubit?.state.selectedVehicle;
+    final active = cubit?.activeRoutes;
+    final validSelection =
+        selected != null &&
+        !selected.isStaleAt(config.clock()) &&
+        !selected.missing;
+    final route = validSelection
+        ? selected.result
+        : active?.length == 1
+        ? active!.values.single.result
+        : null;
+    final generation = ++_mailboxGeneration;
+    _mailboxOpening = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        enableDrag: false,
+        useSafeArea: true,
+        builder: (context) {
+          _mailboxRoute = ModalRoute.of<void>(context);
+          if (!mounted || generation != _mailboxGeneration) {
+            _closeMailbox();
+            return const SizedBox.shrink();
+          }
+          return MailboxV2Panel(
+            repository: repository as TrufiBolMailboxRepository,
+            routes: config.repository,
+            locationService: _locationService,
+            clock: config.clock,
+            initialOsm: route?.osm,
+            initialLine: route?.line,
+            initialPlate: validSelection ? selected.vehicle.plate : null,
+          );
+        },
+      );
+    } finally {
+      _mailboxRoute = null;
+      _mailboxOpening = false;
+    }
   }
 
   void _openTrufiBol({bool notices = false}) {
@@ -2390,6 +2467,14 @@ class _HomeScreenState extends State<HomeScreen>
                   tooltip: HomeScreenLocalizations.of(context).trufiBolNotices,
                   onPressed: () => _openTrufiBol(notices: true),
                   icon: const Icon(Icons.campaign_outlined),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (widget.trufiBol?.repository is TrufiBolMailboxRepository) ...[
+                IconButton.filledTonal(
+                  tooltip: 'Buzón del pasajero',
+                  onPressed: _openMailbox,
+                  icon: const Icon(Icons.feedback_outlined),
                 ),
                 const SizedBox(height: 8),
               ],

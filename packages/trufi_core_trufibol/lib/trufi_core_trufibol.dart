@@ -23,3 +23,9 @@ export 'src/repositories/trufibol_repository_impl.dart';
 
 export 'src/models/departure_v2_response.dart';
 export 'src/repositories/trufibol_departures_v2_repository.dart';
+
+export 'src/models/notices_v2_response.dart';
+export 'src/repositories/trufibol_notices_v2_repository.dart';
+
+export 'src/models/mailbox_v2.dart';
+export 'src/repositories/trufibol_mailbox_repository.dart';

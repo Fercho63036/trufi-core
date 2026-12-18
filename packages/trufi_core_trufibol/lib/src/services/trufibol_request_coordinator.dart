@@ -13,6 +13,7 @@ class TrufiBolRequestCoordinator {
   Future<void> _tail = Future.value();
   final List<DateTime> _requests = [];
   final Map<String, List<DateTime>> _keyRequests = {};
+  final Map<String, List<DateTime>> _mailboxSubmissions = {};
   final Map<String, DateTime> _queries = {};
   final Map<String, _Backoff> _backoff = {};
   final Set<String> _unauthorized = {};
@@ -55,6 +56,10 @@ class TrufiBolRequestCoordinator {
     required String endpointScope,
     required String? credential,
     required Duration minimumInterval,
+    String? secondaryQuery,
+    Duration? secondaryInterval,
+    String? mailboxSubmissionScope,
+    int mailboxSubmissionLimit = 10,
   }) {
     final now = _clock();
     if (credential != null && _unauthorized.contains(credential)) {
@@ -75,7 +80,15 @@ class TrufiBolRequestCoordinator {
       throw TrufiBolException(backoff.kind, retryAt: backoff.until);
     }
     _queries.removeWhere((_, until) => !now.isBefore(until));
-    final until = _queries[query];
+    final primaryUntil = _queries[query];
+    final secondaryUntil = secondaryQuery == null
+        ? null
+        : _queries[secondaryQuery];
+    final until = primaryUntil == null
+        ? secondaryUntil
+        : secondaryUntil == null || primaryUntil.isAfter(secondaryUntil)
+        ? primaryUntil
+        : secondaryUntil;
     if (until != null) {
       throw TrufiBolException(TrufiBolErrorKind.rateLimited, retryAt: until);
     }
@@ -96,9 +109,30 @@ class TrufiBolRequestCoordinator {
         retryAt: first.add(const Duration(minutes: 1)),
       );
     }
+    if (mailboxSubmissionScope != null) {
+      final hourAgo = now.subtract(const Duration(hours: 1));
+      for (final times in _mailboxSubmissions.values) {
+        times.removeWhere((time) => !time.isAfter(hourAgo));
+      }
+      _mailboxSubmissions.removeWhere((_, times) => times.isEmpty);
+      final times = _mailboxSubmissions.putIfAbsent(
+        mailboxSubmissionScope,
+        () => [],
+      );
+      if (times.length >= mailboxSubmissionLimit) {
+        throw TrufiBolException(
+          TrufiBolErrorKind.rateLimited,
+          retryAt: times.first.add(const Duration(hours: 1)),
+        );
+      }
+      times.add(now);
+    }
     _requests.add(now);
     keyTimes?.add(now);
     _queries[query] = now.add(minimumInterval);
+    if (secondaryQuery != null && secondaryInterval != null) {
+      _queries[secondaryQuery] = now.add(secondaryInterval);
+    }
   }
 
   void deferQuery(String query, Duration duration) {

@@ -19,6 +19,7 @@ List<TrufiLayer> buildTrufiBolLayers({
   // The itinerary already supplies its own boarding marker.
   bool showBoardingMarkers = true,
   List<TransportNotice> notices = const [],
+  List<NoticeV2> noticesV2 = const [],
 }) {
   final l10n = HomeScreenLocalizations.of(context);
   final colors = Theme.of(context).colorScheme;
@@ -111,7 +112,12 @@ List<TrufiLayer> buildTrufiBolLayers({
       ),
     if (boarding.isNotEmpty)
       TrufiLayer(id: 'trufibol-boarding', markers: boarding, layerLevel: 2100),
-    if (notices.any(
+    if ([
+      ...notices.map((n) => (id: n.id, lat: n.lat, lon: n.lon, title: n.title)),
+      ...noticesV2.map(
+        (n) => (id: n.id, lat: n.lat, lon: n.lon, title: n.title),
+      ),
+    ].any(
       (n) =>
           n.lat != null &&
           n.lon != null &&
@@ -121,7 +127,14 @@ List<TrufiLayer> buildTrufiBolLayers({
         id: 'trufibol-notices',
         layerLevel: 2101,
         markers: [
-          for (final notice in notices)
+          for (final notice in [
+            ...notices.map(
+              (n) => (id: n.id, lat: n.lat, lon: n.lon, title: n.title),
+            ),
+            ...noticesV2.map(
+              (n) => (id: n.id, lat: n.lat, lon: n.lon, title: n.title),
+            ),
+          ])
             if (notice.lat != null &&
                 notice.lon != null &&
                 validTrufiBolCoordinates(notice.lat!, notice.lon!))

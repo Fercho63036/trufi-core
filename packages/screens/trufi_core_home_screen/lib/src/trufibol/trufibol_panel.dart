@@ -17,8 +17,8 @@ import 'departure_v2_cubit.dart';
 import 'itinerary_arrivals_v2.dart';
 import 'nearby_departures_cubit.dart';
 import 'nearby_departures_panel.dart';
-import 'notices_cubit.dart';
-import 'notices_panel.dart';
+import 'notices_v2_cubit.dart';
+import 'notices_v2_panel.dart';
 import 'trufibol_layers.dart';
 import 'trufibol_geometry.dart';
 import 'trufibol_route_approach.dart';
@@ -39,11 +39,13 @@ class TrufiBolPanel extends StatefulWidget {
     required this.onPassengerLocation,
     required this.onFocus,
     this.initialNotices = false,
+    this.noticesOrigin,
     this.itineraryDepartures,
     this.itineraryDeparturesV2,
     this.noticesOnly = false,
     this.hostAlive,
     this.onClose,
+    this.onMailbox,
     this.onHeightChanged,
     this.onV2RouteDisplayChanged,
   });
@@ -54,11 +56,13 @@ class TrufiBolPanel extends StatefulWidget {
   onV2RouteDisplayChanged;
   final ValueChanged<LocationResult> onPassengerLocation;
   final ValueChanged<LatLng> onFocus;
+  final LatLng? noticesOrigin;
   final bool initialNotices;
   final ItineraryDeparturesCubit? itineraryDepartures;
   final DepartureV2Cubit? itineraryDeparturesV2;
   final bool noticesOnly;
   final VoidCallback? onClose;
+  final VoidCallback? onMailbox;
   final ValueChanged<double>? onHeightChanged;
   final ValueListenable<bool>? hostAlive;
 
@@ -69,7 +73,7 @@ class TrufiBolPanel extends StatefulWidget {
 class _TrufiBolPanelState extends State<TrufiBolPanel>
     with WidgetsBindingObserver {
   late final NearbyDeparturesCubit _nearby;
-  late final TrufiBolNoticesCubit _notices;
+  late final TrufiBolNoticesV2Cubit _notices;
   VehicleTrackingCubit? _tracking;
   DepartureV2VehicleSelection? _trackedV2;
   StreamSubscription<TrufiBolLoadState<DepartureResponse>>? _trackingSub;
@@ -101,7 +105,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         widget.initialNotices ||
         !widget.config.departuresEnabled;
     _nearby = NearbyDeparturesCubit(widget.config);
-    _notices = TrufiBolNoticesCubit(widget.config);
+    _notices = TrufiBolNoticesV2Cubit(widget.config);
+    widget.locationService.addListener(_updateNoticesPoint);
+    _updateNoticesPoint();
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -125,6 +131,43 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     }
     _subscriptions.add(_notices.stream.listen(_changed));
     _syncV2Tracking();
+  }
+
+  LatLng? _noticePoint;
+  bool _noticeUsesGps = false;
+
+  void _updateNoticesPoint() {
+    final gps = widget.locationService.currentLocation;
+    final area = widget.config.notices;
+    final useGps = widget.noticesOrigin == null && gps != null;
+    final point =
+        widget.noticesOrigin ??
+        (gps == null ? null : LatLng(gps.latitude, gps.longitude)) ??
+        (area?.lat == null ? null : LatLng(area!.lat!, area.lon!));
+    if (point != null &&
+        !validTrufiBolCoordinates(point.latitude, point.longitude)) {
+      return;
+    }
+    if (useGps &&
+        _noticeUsesGps &&
+        _noticePoint != null &&
+        point != null &&
+        const Distance().as(LengthUnit.Meter, _noticePoint!, point) < 1000) {
+      return;
+    }
+    _noticePoint = point;
+    _noticeUsesGps = useGps;
+    _notices.setPoint(point?.latitude, point?.longitude);
+  }
+
+  @override
+  void didUpdateWidget(covariant TrufiBolPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.locationService != widget.locationService) {
+      oldWidget.locationService.removeListener(_updateNoticesPoint);
+      widget.locationService.addListener(_updateNoticesPoint);
+    }
+    _updateNoticesPoint();
   }
 
   void _syncV2Tracking() {
@@ -593,7 +636,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                           _showNotices || (_tracking?.gpsUnavailable ?? true)
                           ? null
                           : _tracking?.gpsPosition,
-                      notices: _showNotices
+                      noticesV2: _showNotices
                           ? _notices.state.snapshot?.data.notices ?? const []
                           : const [],
                     )
@@ -607,6 +650,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   void dispose() {
     _locationGeneration++;
     _geometryGeneration++;
+    widget.locationService.removeListener(_updateNoticesPoint);
     _sheetController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.hostAlive?.removeListener(_hostChanged);
@@ -674,6 +718,12 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       overflow: compactHeader ? null : TextOverflow.ellipsis,
     );
     final actions = <Widget>[
+      if (!_showNotices && selectedV2 != null && widget.onMailbox != null)
+        IconButton(
+          tooltip: 'Buzón del pasajero',
+          onPressed: widget.onMailbox,
+          icon: const Icon(Icons.feedback_outlined),
+        ),
       if (!_showNotices && widget.itineraryDeparturesV2 != null)
         BlocBuilder<DepartureV2Cubit, DepartureV2State>(
           bloc: widget.itineraryDeparturesV2,
@@ -801,11 +851,11 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: _showNotices
               ? BlocBuilder<
-                  TrufiBolNoticesCubit,
-                  TrufiBolLoadState<NoticesResponse>
+                  TrufiBolNoticesV2Cubit,
+                  TrufiBolLoadState<NoticesV2Response>
                 >(
                   bloc: _notices,
-                  builder: (context, state) => TrufiBolNoticesPanel(
+                  builder: (context, state) => TrufiBolNoticesV2Panel(
                     state: state,
                     onRefresh: _authorizationRequired
                         ? () {}

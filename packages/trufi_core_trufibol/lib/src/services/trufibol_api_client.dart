@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/trufibol_config.dart';
 import '../models/trufibol_exception.dart';
+import '../models/mailbox_v2.dart';
 import 'departure_v2_parameters.dart';
 import 'trufibol_request_coordinator.dart';
 
@@ -14,7 +15,11 @@ enum TrufiBolEndpoint {
   routes('v1/routes.csv'),
   vehiclesGeoJson('v1/vehicles.geojson'),
   routesGeoJson('v1/routes.geojson'),
-  notices('notices');
+  notices('notices'),
+  noticesV2('v2/avisos'),
+  mailboxTypes('v2/buzon/tipos'),
+  mailboxSubmit('v2/buzon'),
+  mailboxTicket('v2/buzon');
 
   const TrufiBolEndpoint(this.path);
   final String path;
@@ -65,10 +70,51 @@ class TrufiBolApiClient {
     TrufiBolEndpoint endpoint,
     Map<String, String> parameters, {
     String? apiKey,
+  }) => _request(endpoint, parameters, apiKey: apiKey);
+
+  Future<String> submitMailbox(MailboxReport report, MailboxTypes types) =>
+      _request(
+        TrufiBolEndpoint.mailboxSubmit,
+        {},
+        body: report.toJson(config.clock(), types),
+      );
+
+  Future<String> getMailboxTicket(String ticket) =>
+      _request(TrufiBolEndpoint.mailboxTicket, {}, ticket: ticket);
+
+  Future<String> _request(
+    TrufiBolEndpoint endpoint,
+    Map<String, String> parameters, {
+    String? apiKey,
+    Map<String, Object>? body,
+    String? ticket,
   }) async {
     _checkOpen();
-    final v2 = endpoint == TrufiBolEndpoint.departuresV2;
-    if (v2) validateDepartureV2Parameters(parameters);
+    final mailbox = const {
+      TrufiBolEndpoint.mailboxTypes,
+      TrufiBolEndpoint.mailboxSubmit,
+      TrufiBolEndpoint.mailboxTicket,
+    }.contains(endpoint);
+    final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
+    if (mailbox &&
+        (parameters.isNotEmpty ||
+            (posting != (body != null)) ||
+            (endpoint == TrufiBolEndpoint.mailboxTicket &&
+                (ticket == null || !validMailboxTicket(ticket))))) {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+    }
+    final v2 =
+        endpoint == TrufiBolEndpoint.departuresV2 ||
+        endpoint == TrufiBolEndpoint.noticesV2;
+    if (endpoint == TrufiBolEndpoint.departuresV2) {
+      validateDepartureV2Parameters(parameters);
+    }
+    if (endpoint == TrufiBolEndpoint.noticesV2 &&
+        (parameters.length != 2 ||
+            !parameters.containsKey('lat') ||
+            !parameters.containsKey('lon'))) {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
+    }
     if (!v2 &&
         parameters.keys.any(
           (key) => !const {
@@ -123,7 +169,7 @@ class TrufiBolApiClient {
     }
     final basePath = config.baseUri.path.replaceFirst(RegExp(r'/$'), '');
     final uri = config.baseUri.replace(
-      path: '$basePath/${endpoint.path}',
+      path: '$basePath/${endpoint.path}${ticket == null ? '' : '/$ticket'}',
       queryParameters: normalized.isEmpty ? null : normalized,
     );
     if (uri.toString().length > 2048 ||
@@ -139,7 +185,7 @@ class TrufiBolApiClient {
     final scope = jsonEncode([
       config.baseUri.toString(),
       credential,
-      endpoint.path,
+      mailbox ? endpoint.name : endpoint.path,
     ]);
     final guardParams = Map<String, String>.from(normalized);
     if (endpoint == TrufiBolEndpoint.departures) {
@@ -153,11 +199,13 @@ class TrufiBolApiClient {
       if (guardParams.containsKey('osm')) guardParams.remove('line_id');
     }
     final sortedKeys = guardParams.keys.toList()..sort();
-    final deviceId = v2 && config.deviceIdProvider != null
+    final deviceId = (v2 || mailbox) && config.deviceIdProvider != null
         ? await _resolveDeviceId()
         : null;
     final query = v2
-        ? jsonEncode([config.baseUri.toString(), endpoint.path, deviceId])
+        ? jsonEncode([config.baseUri.toString(), 'v2-device', deviceId])
+        : mailbox
+        ? jsonEncode([scope, deviceId])
         : jsonEncode([
             scope,
             {for (final k in sortedKeys) k: guardParams[k]},
@@ -168,9 +216,23 @@ class TrufiBolApiClient {
         query: query,
         endpointScope: scope,
         credential: credential,
+        secondaryQuery: endpoint == TrufiBolEndpoint.noticesV2
+            ? jsonEncode([config.baseUri.toString(), 'v2-notices', deviceId])
+            : null,
+        secondaryInterval: endpoint == TrufiBolEndpoint.noticesV2
+            ? const Duration(seconds: 60)
+            : null,
+        mailboxSubmissionScope: posting
+            ? jsonEncode([config.baseUri.toString(), deviceId])
+            : null,
+        mailboxSubmissionLimit: deviceId == null ? 30 : 10,
         minimumInterval: switch (endpoint) {
+          TrufiBolEndpoint.mailboxTypes => Duration.zero,
+          TrufiBolEndpoint.mailboxSubmit ||
+          TrufiBolEndpoint.mailboxTicket => Duration.zero,
           TrufiBolEndpoint.departures ||
-          TrufiBolEndpoint.departuresV2 => const Duration(seconds: 15),
+          TrufiBolEndpoint.departuresV2 ||
+          TrufiBolEndpoint.noticesV2 => const Duration(seconds: 15),
           TrufiBolEndpoint.routes => const Duration(seconds: 600),
           TrufiBolEndpoint.vehiclesGeoJson => const Duration(seconds: 10),
           TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
@@ -180,7 +242,11 @@ class TrufiBolApiClient {
       final abort = Completer<void>();
       _aborts.add(abort);
       final request =
-          http.AbortableRequest('GET', uri, abortTrigger: abort.future)
+          http.AbortableRequest(
+              posting ? 'POST' : 'GET',
+              uri,
+              abortTrigger: abort.future,
+            )
             // Avoid forwarding a Consulta key to an unexpected redirect target.
             ..followRedirects = false
             ..headers.addAll({
@@ -189,7 +255,9 @@ class TrufiBolApiClient {
                   : 'application/json',
               'X-Api-Key': ?credential,
               'X-Device-Id': ?deviceId,
+              if (posting) 'Content-Type': 'application/json',
             });
+      if (body != null) request.body = jsonEncode(body);
       try {
         final pending = _http.send(request).then(http.Response.fromStream);
         slot.holdUntil(pending);
@@ -202,7 +270,7 @@ class TrufiBolApiClient {
         );
         _checkOpen();
         final status = response.statusCode;
-        if (status != 200) {
+        if (status != 200 && !(posting && status == 201)) {
           if (status == 401) {
             if (credential != null) coordinator.rejectAuthorization(credential);
             throw TrufiBolException(
@@ -212,7 +280,11 @@ class TrufiBolApiClient {
           }
           if (status == 429) {
             final wait = _retryAfter(response.headers['retry-after']);
-            coordinator.rateLimit(wait);
+            if (mailbox) {
+              coordinator.deferQuery(query, wait);
+            } else {
+              coordinator.rateLimit(wait);
+            }
             throw TrufiBolException(
               TrufiBolErrorKind.rateLimited,
               statusCode: status,
@@ -234,7 +306,7 @@ class TrufiBolApiClient {
           );
         }
         final body = utf8.decode(response.bodyBytes);
-        if (v2) {
+        if (endpoint == TrufiBolEndpoint.departuresV2) {
           // Also protect direct client callers from polling before the server's
           // advertised update. Full contract parsing belongs to the repository.
           try {

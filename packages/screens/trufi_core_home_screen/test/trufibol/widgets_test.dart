@@ -14,12 +14,65 @@ import 'package:trufi_core_home_screen/src/trufibol/trufibol_layers.dart';
 import '../support/home_harness.dart';
 import 'fakes.dart';
 
+class WidgetNoticesV2Repository extends FakeTrufiBolRepository
+    implements TrufiBolNoticesV2Repository {
+  final v2Calls = <({double lat, double lon})>[];
+  Future<DataSnapshot<NoticesV2Response>> Function()? onNoticesV2;
+  String? validTo;
+
+  @override
+  Future<DataSnapshot<NoticesV2Response>> getNoticesV2({
+    required double lat,
+    required double lon,
+    bool refresh = false,
+  }) async {
+    v2Calls.add((lat: lat, lon: lon));
+    if (onNoticesV2 != null) return onNoticesV2!();
+    Map<String, Object?> item(
+      int id, {
+      bool point = true,
+      bool future = false,
+    }) => {
+      'id': id,
+      'kind': 'obra',
+      'kind_label': 'Obra',
+      'title': 'Obra en la avenida',
+      'place': 'Lugar original',
+      'text': 'Texto original de la autoridad',
+      'authority': 'Autoridad municipal',
+      'from': future ? '2026-12-15' : '2026-12-13',
+      'to': id == 1 ? validTo : null,
+      'active': !future,
+      'lat': point ? -17.39 : null,
+      'lon': point ? -66.15 : null,
+      'distance_m': null,
+    };
+    return snapshot(
+      NoticesV2Response.fromJson({
+        'ok': true,
+        'time': '2026-12-14T14:55:00Z',
+        'municipio': {'id': 1, 'name': 'Cochabamba'},
+        'avisos': [
+          item(1),
+          item(2, point: false, future: true),
+          {...item(3, future: true), 'title': 'Coordenada inválida', 'lat': 91},
+        ],
+      }),
+      at: now(),
+      ttl: const Duration(seconds: 60),
+    );
+  }
+}
+
 class FakeLocation extends LocationService {
   LocationPermissionStatus permission = LocationPermissionStatus.granted;
   LocationResult? fix = const LocationResult(
     latitude: -17.39,
     longitude: -66.15,
   );
+  LocationResult? current;
+  @override
+  LocationResult? get currentLocation => current;
   bool failed = false;
   bool disposed = false;
   @override
@@ -57,6 +110,7 @@ Future<void> pumpPanel(
   bool dark = false,
   bool settle = true,
   ValueListenable<bool>? hostAlive,
+  LatLng? noticesOrigin,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -83,6 +137,7 @@ Future<void> pumpPanel(
                 hostAlive: hostAlive,
                 locationService: location ?? FakeLocation(),
                 initialNotices: notices,
+                noticesOrigin: noticesOrigin,
                 onLayersChanged: onLayers ?? (_) {},
                 onPassengerLocation: (_) {},
                 onFocus: (_) {},
@@ -381,7 +436,7 @@ void main() {
     'HomeScreen removes independent arrivals and retains notices access',
     (tester) async {
       mockGeolocatorWithFix(const LatLng(-17.39, -66.15));
-      final repo = FakeTrufiBolRepository();
+      final repo = WidgetNoticesV2Repository();
       final planner = RoutePlannerCubit(
         repository: MemoryHomeRepository(),
         requestService: ScriptedPlanService(),
@@ -389,14 +444,17 @@ void main() {
       await pumpHome(
         tester,
         planner,
-        trufiBol: configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+        trufiBol: configFor(
+          repo,
+          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+        ),
       );
       final previous = planner.state;
       expect(find.byTooltip('Upcoming arrivals'), findsNothing);
       await tester.tap(find.byTooltip('Transport notices'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
-      expect(repo.noticeCalls, hasLength(1));
+      expect(repo.v2Calls, hasLength(1));
       expect(find.text('Obra en la avenida'), findsNWidgets(2));
       expect(find.text('Upcoming arrivals'), findsNothing);
       await tester.tap(find.byTooltip('Close'));
@@ -581,27 +639,94 @@ void main() {
     await removePanel(tester);
   });
 
+  for (final scenario in [
+    (
+      name: 'selected origin',
+      origin: const LatLng(-16, -64),
+      gps: true,
+      expected: (lat: -16.0, lon: -64.0),
+    ),
+    (
+      name: 'available GPS',
+      origin: null,
+      gps: true,
+      expected: (lat: -18.0, lon: -65.0),
+    ),
+    (
+      name: 'configured coordinates',
+      origin: null,
+      gps: false,
+      expected: (lat: -17.39, lon: -66.15),
+    ),
+  ]) {
+    testWidgets('V2 notices use ${scenario.name} in priority order', (
+      tester,
+    ) async {
+      final repo = WidgetNoticesV2Repository();
+      final location = FakeLocation()
+        ..current = scenario.gps
+            ? const LocationResult(latitude: -18, longitude: -65)
+            : null;
+      await pumpPanel(
+        tester,
+        configFor(
+          repo,
+          departures: false,
+          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+        ),
+        location: location,
+        noticesOrigin: scenario.origin,
+      );
+      expect(repo.v2Calls.single, scenario.expected);
+      await removePanel(tester);
+    });
+  }
+
+  testWidgets('V2 notice markers exclude missing and invalid coordinates', (
+    tester,
+  ) async {
+    final repo = WidgetNoticesV2Repository();
+    List<TrufiLayer> layers = [];
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+      ),
+      onLayers: (value) => layers = value,
+    );
+    expect(find.text('Obra en la avenida'), findsNWidgets(2));
+    expect(find.text('Coordenada inválida'), findsOneWidget);
+    final markers = layers
+        .singleWhere((layer) => layer.id == 'trufibol-notices')
+        .markers;
+    expect(markers, hasLength(1));
+    expect(markers.single.position, const LatLng(-17.39, -66.15));
+    await removePanel(tester);
+  });
+
   testWidgets(
     'notices-only works without location; retains notices without points',
     (tester) async {
-      final repo = FakeTrufiBolRepository();
+      final repo = WidgetNoticesV2Repository();
       List<TrufiLayer> layers = [];
       await pumpPanel(
         tester,
         configFor(
           repo,
           departures: false,
-          notices: TrufiBolNoticesConfig(municipio: 1),
+          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
         ),
         location: FakeLocation()..permission = LocationPermissionStatus.denied,
         onLayers: (value) => layers = value,
       );
       expect(repo.calls, isEmpty);
-      expect(repo.noticeCalls.single['municipio'], 1);
+      expect(repo.v2Calls.single, (lat: -17.39, lon: -66.15));
       expect(find.text('Obra en la avenida'), findsNWidgets(2));
-      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('Upcoming'), findsNWidgets(2));
       expect(find.text('Active'), findsOneWidget);
-      expect(find.text('No known end date'), findsNWidgets(2));
+      expect(find.text('No known end date'), findsNWidgets(3));
       expect(layers.single.id, 'trufibol-notices');
       expect(layers.single.markers, hasLength(1));
       await removePanel(tester);
@@ -611,12 +736,15 @@ void main() {
   testWidgets(
     'tab visibility pauses arrivals; notice failure preserves selection',
     (tester) async {
-      final repo = FakeTrufiBolRepository()
-        ..onNotices = () async =>
+      final repo = WidgetNoticesV2Repository()
+        ..onNoticesV2 = () async =>
             throw const TrufiBolException(TrufiBolErrorKind.network);
       await pumpPanel(
         tester,
-        configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+        configFor(
+          repo,
+          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+        ),
       );
       await tester.ensureVisible(find.text('Wait for this vehicle'));
       await tester.tap(find.text('Wait for this vehicle'));
@@ -689,32 +817,28 @@ void main() {
     tester,
   ) async {
     final start = tester.binding.clock.now();
-    DateTime now() =>
-        fixtureTime.add(tester.binding.clock.now().difference(start));
-    final repo = FakeTrufiBolRepository()
-      ..onNotices = () async => snapshot(
-        NoticesResponse(
-          ok: true,
-          time: fixtureTime,
-          notices: [
-            notice(validTo: fixtureTime.add(const Duration(seconds: 10))),
-          ],
-        ),
-        ttl: const Duration(seconds: 60),
-      );
+    DateTime now() => DateTime.utc(
+      2026,
+      12,
+      15,
+      3,
+      59,
+      50,
+    ).add(tester.binding.clock.now().difference(start));
+    final repo = WidgetNoticesV2Repository()..validTo = '2026-12-14';
     await pumpPanel(
       tester,
       configFor(
         repo,
         departures: false,
         clock: now,
-        notices: TrufiBolNoticesConfig(municipio: 1),
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
       ),
     );
     expect(find.text('Active'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     expect(find.text('Validity ended'), findsOneWidget);
-    expect(repo.noticeCalls, hasLength(1));
+    expect(repo.v2Calls, hasLength(1));
     await removePanel(tester);
   });
 
@@ -810,7 +934,7 @@ void main() {
     tester,
   ) async {
     mockGeolocatorWithFix(const LatLng(-17.39, -66.15));
-    final repo = FakeTrufiBolRepository();
+    final repo = WidgetNoticesV2Repository();
     final planner = RoutePlannerCubit(
       repository: MemoryHomeRepository(),
       requestService: ScriptedPlanService(),
@@ -818,7 +942,10 @@ void main() {
     final moves = await pumpHome(
       tester,
       planner,
-      trufiBol: configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
+      trufiBol: configFor(
+        repo,
+        notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+      ),
       physicalSize: const Size(2048, 1536),
       devicePixelRatio: 2,
     );
@@ -828,7 +955,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(moves.layers.any((layer) => layer.id == 'trufibol-notices'), isTrue);
     expect(repo.calls, isEmpty);
-    expect(repo.noticeCalls, hasLength(1));
+    expect(repo.v2Calls, hasLength(1));
     expect(tester.takeException(), isNull);
     await removePanel(tester);
     await planner.close();

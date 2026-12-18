@@ -1,11 +1,15 @@
 import 'dart:convert';
 
 import '../models/data_snapshot.dart';
+import '../models/mailbox_v2.dart';
+import 'trufibol_mailbox_repository.dart';
 import '../models/gps_geojson.dart';
 import '../models/departure_response.dart';
 import '../models/departure_v2_response.dart';
 import '../models/json_fields.dart' as fields;
 import '../models/notices_response.dart';
+import '../models/notices_v2_response.dart';
+import 'trufibol_notices_v2_repository.dart';
 import '../models/trufibol_exception.dart';
 import '../models/trufibol_route.dart';
 import '../services/departure_v2_parameters.dart';
@@ -16,7 +20,11 @@ import 'trufibol_departures_v2_repository.dart';
 import 'trufibol_repository.dart';
 
 class TrufiBolRepositoryImpl
-    implements TrufiBolRepository, TrufiBolDeparturesV2Repository {
+    implements
+        TrufiBolRepository,
+        TrufiBolDeparturesV2Repository,
+        TrufiBolNoticesV2Repository,
+        TrufiBolMailboxRepository {
   TrufiBolRepositoryImpl({required this.client})
     : catalog = RouteCatalogService(client),
       _departuresCache = ResourceCache(
@@ -31,6 +39,10 @@ class TrufiBolRepositoryImpl
         client.config.clock,
         client.config.cachePolicy.maxEntries,
       ),
+      _mailboxCache = ResourceCache(
+        client.config.clock,
+        client.config.cachePolicy.maxEntries,
+      ),
       _noticesCache = ResourceCache(
         client.config.clock,
         client.config.cachePolicy.maxEntries,
@@ -41,6 +53,8 @@ class TrufiBolRepositoryImpl
   final RouteCatalogService catalog;
   final ResourceCache _departuresCache;
   final ResourceCache _noticesCache;
+  final ResourceCache _mailboxCache;
+  bool _mailboxSubmitting = false;
   final ResourceCache _vehiclesCache;
   final ResourceCache _routeGeometriesCache;
   String? _credential;
@@ -158,6 +172,23 @@ class TrufiBolRepositoryImpl
   }
 
   @override
+  Future<DataSnapshot<NoticesV2Response>> getNoticesV2({
+    required double lat,
+    required double lon,
+    bool refresh = false,
+  }) {
+    _checkOpen();
+    _coordinates(lat, lon);
+    return _privateRead(
+      endpoint: TrufiBolEndpoint.noticesV2,
+      params: {'lat': _coordinate(lat), 'lon': _coordinate(lon)},
+      ttl: const Duration(seconds: 60),
+      refresh: false,
+      parse: NoticesV2Response.fromJson,
+    );
+  }
+
+  @override
   Future<DataSnapshot<NoticesResponse>> getNotices({
     int? municipio,
     int? department,
@@ -192,6 +223,59 @@ class TrufiBolRepositoryImpl
     );
   }
 
+  @override
+  Future<DataSnapshot<MailboxTypes>> getMailboxTypes() {
+    _checkOpen();
+    return _privateRead(
+      endpoint: TrufiBolEndpoint.mailboxTypes,
+      params: {},
+      ttl: const Duration(hours: 1),
+      refresh: false,
+      parse: MailboxTypes.fromJson,
+    );
+  }
+
+  @override
+  Future<MailboxReceipt> submitMailbox(MailboxReport report) async {
+    _checkOpen();
+    if (_mailboxSubmitting) _invalid();
+    _mailboxSubmitting = true;
+    try {
+      final types = await getMailboxTypes();
+      _checkOpen();
+      if (types.isStaleAt(client.config.clock())) {
+        throw types.refreshError ??
+            const TrufiBolException(TrufiBolErrorKind.invalidResponse);
+      }
+      final body = await client.submitMailbox(report, types.data);
+      _checkOpen();
+      final receipt = MailboxReceipt.fromJson(fields.object(jsonDecode(body)));
+      if (receipt.kind != report.kind ||
+          (report.kind == 'reclamo' && receipt.type != report.type)) {
+        throw const FormatException('kind/type');
+      }
+      return receipt;
+    } on FormatException {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidResponse);
+    } finally {
+      _mailboxSubmitting = false;
+    }
+  }
+
+  @override
+  Future<MailboxTicket> getMailboxTicket(String ticket) async {
+    _checkOpen();
+    try {
+      final body = await client.getMailboxTicket(ticket);
+      _checkOpen();
+      final result = MailboxTicket.fromJson(fields.object(jsonDecode(body)));
+      if (result.ticket != ticket) throw const FormatException('ticket');
+      return result;
+    } on FormatException {
+      throw const TrufiBolException(TrufiBolErrorKind.invalidResponse);
+    }
+  }
+
   Future<DataSnapshot<T>> _privateRead<T>({
     required TrufiBolEndpoint endpoint,
     required Map<String, String> params,
@@ -210,9 +294,12 @@ class TrufiBolRepositoryImpl
     final cache = switch (endpoint) {
       TrufiBolEndpoint.departures ||
       TrufiBolEndpoint.departuresV2 => _departuresCache,
-      TrufiBolEndpoint.notices => _noticesCache,
+      TrufiBolEndpoint.notices || TrufiBolEndpoint.noticesV2 => _noticesCache,
       TrufiBolEndpoint.vehiclesGeoJson => _vehiclesCache,
       TrufiBolEndpoint.routesGeoJson => _routeGeometriesCache,
+      TrufiBolEndpoint.mailboxTypes => _mailboxCache,
+      TrufiBolEndpoint.mailboxSubmit || TrufiBolEndpoint.mailboxTicket =>
+        throw StateError('Mailbox operation is separate'),
       TrufiBolEndpoint.routes => throw StateError('Public catalog is separate'),
     };
     return cache.read<T>(
@@ -248,6 +335,7 @@ class TrufiBolRepositoryImpl
   void _clearPrivateCache() {
     _departuresCache.clear();
     _noticesCache.clear();
+    _mailboxCache.clear();
     _vehiclesCache.clear();
     _routeGeometriesCache.clear();
   }
