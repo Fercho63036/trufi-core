@@ -425,11 +425,17 @@ required for arrivals; geometry alone is insufficient unless its implementation
 also implements `TrufiBolItineraryResolver`.
 Omit `notices` to disable its entry and requests. Set `departuresEnabled: false`
 with a notices configuration for notices alone, without requesting passenger
-location. The constructor `TrufiBolNoticesConfig({municipio, department, lat,
-lon, radiusKm})` requires an explicit area and validates the same filter ranges
-as the data layer. Coordinate filters use a fixed host-configured point; no
-municipality or coordinates are silently assumed. Configuration is captured
-when a panel session opens. Notices refresh independently every three minutes;
+location. For V2, use `notices: TrufiBolNoticesConfig.v2()` to show the access
+without a fixed area or selected itinerary. V2 queries use a valid current GPS
+fix first, then the selected origin if GPS has not yet been used. Without either,
+the panel shows location unavailable and does not query; after a used GPS fix is
+lost, it also stops querying. This does not request GPS permission automatically.
+The existing constructor `TrufiBolNoticesConfig({municipio, department, lat,
+lon, radiusKm})` still requires an explicit area for V1 and validates the same
+filter ranges as the data layer. Its configured coordinates remain a V2 reference
+when no GPS or selected origin is available. No municipality or coordinates are
+silently assumed. Configuration is captured when a panel session opens. V1
+notices refresh independently every three minutes;
 their data cache lasts at least 60 seconds. When coordinates are configured,
 omitting `radiusKm` uses the provider's 20 km default (allowed range: 1–100 km).
 The API returns active notices and those starting within the next seven days,

@@ -127,6 +127,11 @@ void main() {
       throwsArgumentError,
     );
     expect(TrufiBolNoticesConfig(municipio: 1).municipio, 1);
+    final v2 = TrufiBolNoticesConfig.v2();
+    expect(v2.municipio, isNull);
+    expect(v2.department, isNull);
+    expect(v2.lat, isNull);
+    expect(v2.lon, isNull);
   });
 
   test(
@@ -482,6 +487,15 @@ void main() {
         time.elapse(const Duration(minutes: 10));
         expect(repo.noticeCalls, isEmpty);
         disabled.close();
+        final v2Only = TrufiBolNoticesCubit(
+          configFor(repo, notices: TrufiBolNoticesConfig.v2()),
+        );
+        expect(v2Only.ready, isFalse);
+        v2Only.setActive(true);
+        time.elapse(const Duration(minutes: 3));
+        expect(repo.noticeCalls, isEmpty);
+        expect(() => v2Only.read(refresh: false), throwsStateError);
+        v2Only.close();
         final enabled = TrufiBolNoticesCubit(
           configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
         );

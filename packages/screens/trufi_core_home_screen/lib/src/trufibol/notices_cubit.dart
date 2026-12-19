@@ -11,9 +11,17 @@ class TrufiBolNoticesCubit extends TrufiBolPollingCubit<NoticesResponse> {
   final HomeScreenTrufiBolConfig config;
   Timer? _validity;
   @override
-  bool get ready => config.notices != null;
+  bool get ready {
+    final area = config.notices;
+    return area != null &&
+        (area.municipio != null || area.department != null || area.lat != null);
+  }
+
   @override
   Future<DataSnapshot<NoticesResponse>> read({required bool refresh}) {
+    if (!ready) {
+      throw StateError('V1 notices require an explicit area');
+    }
     final area = config.notices!;
     return config.repository.getNotices(
       municipio: area.municipio,

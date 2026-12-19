@@ -445,9 +445,8 @@ void main() {
   });
 
   testWidgets(
-    'HomeScreen removes independent arrivals and retains notices access',
+    'HomeScreen opens V2 notices without an itinerary or fixed area',
     (tester) async {
-      mockGeolocatorWithFix(const LatLng(-17.39, -66.15));
       final repo = WidgetNoticesV2Repository();
       final planner = RoutePlannerCubit(
         repository: MemoryHomeRepository(),
@@ -456,18 +455,15 @@ void main() {
       await pumpHome(
         tester,
         planner,
-        trufiBol: configFor(
-          repo,
-          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
-        ),
+        trufiBol: configFor(repo, notices: TrufiBolNoticesConfig.v2()),
       );
       final previous = planner.state;
       expect(find.byTooltip('Upcoming arrivals'), findsNothing);
       await tester.tap(find.byTooltip('Transport notices'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
-      expect(repo.v2Calls, hasLength(1));
-      expect(find.text('Obra en la avenida'), findsNWidgets(2));
+      expect(repo.v2Calls, isEmpty);
+      expect(find.text('Location temporarily unavailable'), findsOneWidget);
       expect(find.text('Upcoming arrivals'), findsNothing);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
@@ -656,24 +652,28 @@ void main() {
       name: 'GPS despite selected origin',
       origin: const LatLng(-16, -64),
       gps: true,
+      fixedArea: false,
       expected: (lat: -18.0, lon: -65.0),
     ),
     (
       name: 'selected origin without GPS',
       origin: const LatLng(-16, -64),
       gps: false,
+      fixedArea: false,
       expected: (lat: -16.0, lon: -64.0),
     ),
     (
       name: 'available GPS',
       origin: null,
       gps: true,
+      fixedArea: false,
       expected: (lat: -18.0, lon: -65.0),
     ),
     (
       name: 'configured coordinates',
       origin: null,
       gps: false,
+      fixedArea: true,
       expected: (lat: -17.39, lon: -66.15),
     ),
   ]) {
@@ -694,7 +694,9 @@ void main() {
         configFor(
           repo,
           departures: false,
-          notices: TrufiBolNoticesConfig(lat: -17.39, lon: -66.15),
+          notices: scenario.fixedArea
+              ? TrufiBolNoticesConfig(lat: -17.39, lon: -66.15)
+              : TrufiBolNoticesConfig.v2(),
         ),
         location: location,
         noticesOrigin: scenario.origin,
@@ -703,6 +705,26 @@ void main() {
       await removePanel(tester);
     });
   }
+
+  testWidgets(
+    'V2 without a valid position shows unavailable and does not query',
+    (tester) async {
+      final repo = WidgetNoticesV2Repository();
+      final location = FakeLocation()
+        ..permission = LocationPermissionStatus.denied;
+      await pumpPanel(
+        tester,
+        configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+        location: location,
+        notices: true,
+      );
+      expect(find.text('Location temporarily unavailable'), findsOneWidget);
+      expect(repo.v2Calls, isEmpty);
+      expect(repo.noticeCalls, isEmpty);
+      expect(location.permissionRequests, 0);
+      await removePanel(tester);
+    },
+  );
 
   testWidgets('interurban notices follow small and large passenger movements', (
     tester,

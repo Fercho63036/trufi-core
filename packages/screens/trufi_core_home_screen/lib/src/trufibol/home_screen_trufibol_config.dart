@@ -60,8 +60,9 @@ class HomeScreenTrufiBolConfig {
   }
 }
 
-/// Presence enables notices independently of arrivals. At least one explicit
-/// area filter is required. Coordinates are fixed for this panel session.
+/// Presence enables notices independently of arrivals. The default constructor
+/// retains V1's explicit area filter; [TrufiBolNoticesConfig.v2] enables V2
+/// using a valid passenger position or selected origin at query time.
 class TrufiBolNoticesConfig {
   TrufiBolNoticesConfig({
     this.municipio,
@@ -85,6 +86,14 @@ class TrufiBolNoticesConfig {
       throw ArgumentError('Notices require a valid explicit area');
     }
   }
+
+  /// Enables V2 notices without a fixed V1 area filter.
+  TrufiBolNoticesConfig.v2()
+    : municipio = null,
+      department = null,
+      lat = null,
+      lon = null,
+      radiusKm = null;
 
   final int? municipio;
   final int? department;
