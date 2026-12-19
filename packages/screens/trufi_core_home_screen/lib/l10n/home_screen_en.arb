@@ -955,7 +955,7 @@
   "@trufiBolReference": {
     "description": "TrufiBol arrivals and transport notices."
   },
-  "trufiBolBoarding": "Wait here",
+  "trufiBolBoarding": "Boarding point on the map",
   "@trufiBolBoarding": {
     "description": "TrufiBol arrivals and transport notices."
   },
@@ -984,6 +984,7 @@
   "trufiBolNoticeMarket": "Street market",
   "trufiBolNoticeWorks": "Roadworks",
   "trufiBolNoticeEvent": "Event",
+  "trufiBolNoticeMessage": "Message",
   "trufiBolNoticeOther": "Other",
   "trufiBolExpired": "Validity ended",
   "@trufiBolExpired": {
@@ -1035,7 +1036,7 @@
   "@trufiBolLocationDisabled": {
     "description": "TrufiBol arrivals and transport notices."
   },
-  "trufiBolLocationError": "Unable to obtain a valid location. No arrivals were queried.",
+  "trufiBolLocationError": "We could not get your location. Please try again.",
   "@trufiBolLocationError": {
     "description": "TrufiBol arrivals and transport notices."
   },

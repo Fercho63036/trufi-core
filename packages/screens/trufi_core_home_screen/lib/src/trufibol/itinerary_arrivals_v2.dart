@@ -124,7 +124,7 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
           }),
         for (final route in widget.cubit.activeRoutes.values) ...[
           if (route.result.error != null)
-            Text('${route.result.osm}: ${l10n.trufiBolNotFound}')
+            Text(l10n.trufiBolNotFound)
           else ...[
             Wrap(
               spacing: 8,
@@ -135,7 +135,11 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
                   color: Theme.of(context).colorScheme.primary,
                   variant: RouteBadgeVariant.chip,
                 ),
-                if (route.result.to != null) Text(route.result.to!),
+                if (route.result.to != null)
+                  Text(
+                    route.result.to!,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
               ],
             ),
             if (route.isStaleAt(widget.cubit.clock())) Text(l10n.trufiBolStale),
@@ -165,22 +169,19 @@ class _ItineraryArrivalsV2State extends State<ItineraryArrivalsV2> {
                   margin: const EdgeInsets.symmetric(vertical: 4),
                   child: Padding(
                     padding: const EdgeInsets.all(8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            TrufiBolPlate(plate: vehicle.plate),
-                            TrufiBolEta(
-                              etaMin: _remainingEta(
-                                vehicle.etaMin,
-                                route.snapshot.fetchedAt,
-                                widget.cubit.clock(),
-                              ),
-                              available: !route.isStaleAt(widget.cubit.clock()),
-                            ),
-                          ],
+                        TrufiBolPlate(plate: vehicle.plate),
+                        TrufiBolEta(
+                          etaMin: _remainingEta(
+                            vehicle.etaMin,
+                            route.snapshot.fetchedAt,
+                            widget.cubit.clock(),
+                          ),
+                          available: !route.isStaleAt(widget.cubit.clock()),
                         ),
                         FilledButton(
                           onPressed:
@@ -300,7 +301,26 @@ class _DepartureV2SelectedVehiclePanelState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TrufiBolPlate(plate: selected.vehicle.plate, prominent: true),
+                  TrufiBolEta(
+                    etaMin: _remainingEta(
+                      selected.vehicle.etaMin,
+                      selected.snapshot.fetchedAt,
+                      widget.cubit.clock(),
+                    ),
+                    available: !stale && !selected.missing,
+                    prominent: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
                 spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   RouteBadge(
                     label: selected.result.line ?? '',
@@ -310,22 +330,18 @@ class _DepartureV2SelectedVehiclePanelState
                   if (selected.result.to case final to?) Text(to),
                 ],
               ),
-              Wrap(
-                spacing: 8,
+              const SizedBox(height: 4),
+              Row(
                 children: [
-                  TrufiBolPlate(plate: selected.vehicle.plate),
-                  TrufiBolEta(
-                    etaMin: _remainingEta(
-                      selected.vehicle.etaMin,
-                      selected.snapshot.fetchedAt,
-                      widget.cubit.clock(),
-                    ),
-                    available: !stale && !selected.missing,
+                  Icon(
+                    Icons.place_outlined,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(l10n.trufiBolBoarding)),
                 ],
               ),
-              Text(l10n.trufiBolBoarding),
-              Text('${selected.board.lat}, ${selected.board.lon}'),
               if (selected.snapshot.data.walk case final walk?)
                 Text(
                   l10n.trufiBolWalk(
@@ -340,7 +356,7 @@ class _DepartureV2SelectedVehiclePanelState
               if (selected.missing) Text(l10n.trufiBolNotFound),
               if (stale) Text(l10n.trufiBolStale),
               if (widget.onTripCompleted != null)
-                TextButton(
+                FilledButton(
                   onPressed: () => widget.onTripCompleted!(selected),
                   child: const Text('Finalicé mi viaje'),
                 ),

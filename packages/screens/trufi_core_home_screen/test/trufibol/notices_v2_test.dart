@@ -124,28 +124,41 @@ void main() {
   testWidgets('shows a point-free notice and Bolivia inclusive end date', (
     tester,
   ) async {
-    Future<void> show(DateTime now) => tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: HomeScreenLocalizations.localizationsDelegates,
-        supportedLocales: HomeScreenLocalizations.supportedLocales,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: TrufiBolNoticesV2Panel(
-              state: TrufiBolLoadState(
-                snapshot: snapshot(response('Cochabamba')),
+    Future<void> show(DateTime now, {Locale locale = const Locale('en')}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates:
+                HomeScreenLocalizations.localizationsDelegates,
+            supportedLocales: HomeScreenLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: TrufiBolNoticesV2Panel(
+                  state: TrufiBolLoadState(
+                    snapshot: snapshot(response('Cochabamba')),
+                  ),
+                  onRefresh: null,
+                  now: now,
+                ),
               ),
-              onRefresh: null,
-              now: now,
             ),
           ),
-        ),
-      ),
-    );
+        );
     await show(DateTime.utc(2026, 12, 19, 3, 59));
     expect(find.text('Aviso sin punto'), findsOneWidget);
     expect(find.text('Cochabamba'), findsOneWidget);
+    expect(find.text('Message'), findsOneWidget);
+    expect(find.text('Other'), findsNothing);
     expect(find.text('Active'), findsOneWidget);
     await show(DateTime.utc(2026, 12, 19, 4));
     expect(find.text('Validity ended'), findsOneWidget);
+    await show(DateTime.utc(2026, 12, 19, 4), locale: const Locale('es'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mensaje'), findsOneWidget);
+    expect(find.text('Otro'), findsNothing);
+    await show(DateTime.utc(2026, 12, 19, 4), locale: const Locale('de'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nachricht'), findsOneWidget);
+    expect(find.text('Sonstiges'), findsNothing);
   });
 }

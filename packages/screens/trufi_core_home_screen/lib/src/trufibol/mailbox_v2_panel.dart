@@ -295,9 +295,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
 
   String _error(TrufiBolException error) => switch (error.kind) {
     TrufiBolErrorKind.rateLimited =>
-      'Límite de consultas. ${error.retryAt == null ? 'Intente más tarde.' : 'Vuelva a intentar después de ${TimeOfDay.fromDateTime(error.retryAt!.toLocal()).format(context)}.'}',
+      error.retryAt == null
+          ? 'Intente nuevamente más tarde.'
+          : 'Vuelva a intentar después de ${TimeOfDay.fromDateTime(error.retryAt!.toLocal()).format(context)}.',
     TrufiBolErrorKind.notFound => 'Ticket no encontrado.',
-    TrufiBolErrorKind.unauthorized => 'Servicio no autorizado.',
+    TrufiBolErrorKind.unauthorized =>
+      'El buzón no está disponible por el momento.',
     TrufiBolErrorKind.invalidRequest => 'Revise los datos ingresados.',
     _ => 'No fue posible completar la operación.',
   };
@@ -308,12 +311,19 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     int? maxLength,
     int maxLines = 1,
     TextInputType? keyboardType,
-  }) => TextFormField(
-    controller: controller,
-    decoration: InputDecoration(labelText: label),
-    maxLength: maxLength,
-    maxLines: maxLines,
-    keyboardType: keyboardType,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: TextFormField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      maxLength: maxLength,
+      maxLines: maxLines,
+      keyboardType: keyboardType,
+    ),
   );
 
   @override
@@ -335,9 +345,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * .82,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .82,
+            ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
                   title: const Text('Buzón del pasajero'),
@@ -347,11 +360,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                     icon: const Icon(Icons.close),
                   ),
                 ),
-                Expanded(
+                Flexible(
                   child: AbsorbPointer(
                     absorbing: state.busy,
                     child: ListView(
-                      padding: const EdgeInsets.all(16),
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       children: [
                         if (state.error != null)
                           Text(
@@ -442,7 +456,13 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     if (receipt.candidates.isNotEmpty)
       Text('Posibles matrículas: ${receipt.candidates.join(', ')}'),
     if (receipt.gpsCheck != null)
-      Text('Comprobación GPS: ${receipt.gpsCheck!.replaceAll('_', ' ')}'),
+      Text(switch (receipt.gpsCheck) {
+        'confirmado' => 'El recorrido del vehículo confirma el reporte.',
+        'no_confirmado' => 'El recorrido del vehículo no confirma el reporte.',
+        'sin_datos' =>
+          'No hay suficiente información del recorrido para verificar el reporte.',
+        _ => 'La verificación del recorrido no está disponible.',
+      }),
     Text(
       receipt.delivered
           ? 'Entregado a la organización'
@@ -456,7 +476,10 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('¿Está ahora en el trufi?'),
+          Text(
+            '¿Está ahora en el trufi?',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           Wrap(
             spacing: 8,
             children: [
@@ -478,10 +501,16 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
             ],
           ),
           if (_riding != null) ...[
+            const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               initialValue: _kind,
-              decoration: const InputDecoration(labelText: 'Categoría'),
+              decoration: const InputDecoration(
+                labelText: 'Categoría',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
               isExpanded: true,
+              itemHeight: null,
               items: [
                 for (final choice in state.types!.kinds)
                   DropdownMenuItem(
@@ -507,12 +536,18 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                   label: Text('${item.$1} ${item.$2} · Llamar'),
                 ),
             ],
-            if (_kind == 'reclamo')
+            if (_kind == 'reclamo') ...[
+              const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: const ValueKey('complaint-type'),
                 initialValue: _type,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Tipo de reclamo'),
+                itemHeight: null,
+                decoration: const InputDecoration(
+                  labelText: 'Tipo de reclamo',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
                 items: [
                   for (final choice in state.types!.complaintTypes)
                     DropdownMenuItem(
@@ -524,6 +559,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                     value == null ? 'Seleccione el tipo' : null,
                 onChanged: (value) => setState(() => _type = value),
               ),
+            ],
             _field(
               _text,
               switch (_kind) {
@@ -535,12 +571,19 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
               maxLength: 2000,
               maxLines: 3,
             ),
+            const SizedBox(height: 8),
+            Text(
+              'Datos del vehículo',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             OutlinedButton(
               onPressed: _routeLoading ? null : _chooseRoute,
               child: Text(
                 _osm == null
                     ? 'Elegir línea (opcional)'
-                    : 'Línea ${_line ?? ''} · OSM $_osm',
+                    : _line == null || _line!.isEmpty
+                    ? 'Línea seleccionada'
+                    : 'Línea $_line',
               ),
             ),
             if (_osm != null)
@@ -559,7 +602,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                 child: Text(
                   _incident == null
                       ? 'Fecha y hora del incidente (opcional)'
-                      : _incident.toString(),
+                      : '${MaterialLocalizations.of(context).formatMediumDate(_incident!)} · ${TimeOfDay.fromDateTime(_incident!).format(context)}',
                 ),
               ),
             if (_riding == false || !_consent) ...[
@@ -582,10 +625,10 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                 contentPadding: EdgeInsets.zero,
                 value: _consent,
                 title: const Text(
-                  'Compartir mi traza GPS para identificar el vehículo',
+                  'Compartir mi ubicación para identificar el vehículo',
                 ),
                 subtitle: const Text(
-                  'Se recopila durante un máximo de 3 minutos. TrufiBol la elimina después de 7 días.',
+                  'Se registra tu ubicación durante un máximo de 3 minutos. TrufiBol la elimina después de 7 días.',
                 ),
                 onChanged: (value) {
                   setState(() => _consent = value ?? false);
@@ -601,7 +644,11 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
               ),
               if (_consent)
                 Text(
-                  'Posiciones disponibles: ${state.samples}${state.recording ? ' · Recopilando' : ''}',
+                  state.recording
+                      ? 'Recopilando ubicación…'
+                      : state.samples > 0
+                      ? 'Ubicación incluida'
+                      : 'Ubicación aún no disponible',
                 ),
               if (state.recording)
                 TextButton(
@@ -609,6 +656,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                   child: const Text('Finalizar captura'),
                 ),
             ],
+            const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Quiero que me contacten'),

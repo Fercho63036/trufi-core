@@ -664,7 +664,7 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
   String get trufiBolReference => 'Deine Referenz · Einstieg unbestätigt';
 
   @override
-  String get trufiBolBoarding => 'Hier warten';
+  String get trufiBolBoarding => 'Einstiegspunkt auf der Karte';
 
   @override
   String get trufiBolExactReference =>
@@ -698,6 +698,9 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
 
   @override
   String get trufiBolNoticeEvent => 'Veranstaltung';
+
+  @override
+  String get trufiBolNoticeMessage => 'Nachricht';
 
   @override
   String get trufiBolNoticeOther => 'Sonstiges';
@@ -739,7 +742,7 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
 
   @override
   String get trufiBolLocationError =>
-      'Kein gültiger Standort ermittelt. Es wurden keine Ankünfte abgefragt.';
+      'Dein Standort konnte nicht ermittelt werden. Versuche es erneut.';
 
   @override
   String get trufiBolLocationAction =>

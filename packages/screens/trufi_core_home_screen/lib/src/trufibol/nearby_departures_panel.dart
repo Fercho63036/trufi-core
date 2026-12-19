@@ -185,19 +185,13 @@ class VehicleArrivalCard extends StatelessWidget {
     final l10n = HomeScreenLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              TrufiBolPlate(plate: vehicle.plate),
-              TrufiBolEta(etaMin: vehicle.etaMin, available: etaAvailable),
-            ],
-          ),
-          const SizedBox(height: 4),
+          TrufiBolPlate(plate: vehicle.plate),
+          TrufiBolEta(etaMin: vehicle.etaMin, available: etaAvailable),
           FilledButton(
             onPressed: enabled ? onSelect : null,
             child: Text(
@@ -214,9 +208,15 @@ class VehicleArrivalCard extends StatelessWidget {
 
 /// Shared presentation for the unchanged API plate value.
 class TrufiBolPlate extends StatelessWidget {
-  const TrufiBolPlate({super.key, required this.plate, this.simulated = false});
+  const TrufiBolPlate({
+    super.key,
+    required this.plate,
+    this.simulated = false,
+    this.prominent = false,
+  });
   final String plate;
   final bool simulated;
+  final bool prominent;
 
   @override
   Widget build(BuildContext context) {
@@ -226,17 +226,25 @@ class TrufiBolPlate extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: EdgeInsets.symmetric(
+            horizontal: prominent ? 16 : 8,
+            vertical: prominent ? 8 : 4,
+          ),
           decoration: BoxDecoration(
             color: theme.colorScheme.secondaryContainer,
             border: Border.all(color: theme.colorScheme.outline),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(prominent ? 8 : 4),
           ),
           child: Text(
             HomeScreenLocalizations.of(context).trufiBolPlate(plate),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
+            style:
+                (prominent
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.labelLarge)
+                    ?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
           ),
         ),
         if (simulated && !plate.endsWith('SIM'))
@@ -252,19 +260,27 @@ class TrufiBolPlate extends StatelessWidget {
 }
 
 class TrufiBolEta extends StatelessWidget {
-  const TrufiBolEta({super.key, required this.etaMin, required this.available});
+  const TrufiBolEta({
+    super.key,
+    required this.etaMin,
+    required this.available,
+    this.prominent = false,
+  });
   final int etaMin;
   final bool available;
+  final bool prominent;
 
   @override
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
     final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium?.copyWith(
-      color: available
-          ? theme.colorScheme.onSurface
-          : theme.colorScheme.onSurfaceVariant,
-    );
+    final style =
+        (prominent ? theme.textTheme.titleMedium : theme.textTheme.bodyMedium)
+            ?.copyWith(
+              color: available
+                  ? theme.colorScheme.onSurface
+                  : theme.colorScheme.onSurfaceVariant,
+            );
     if (!available || etaMin == 0) {
       return Text(
         !available ? l10n.trufiBolUnavailable : l10n.trufiBolArriving,
@@ -282,10 +298,14 @@ class TrufiBolEta extends StatelessWidget {
           TextSpan(text: label.substring(0, index)),
           TextSpan(
             text: minutes,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.bold,
-            ),
+            style:
+                (prominent
+                        ? theme.textTheme.headlineSmall
+                        : theme.textTheme.titleMedium)
+                    ?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.bold,
+                    ),
           ),
           TextSpan(text: label.substring(index + minutes.length)),
         ],

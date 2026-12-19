@@ -1192,7 +1192,7 @@ abstract class HomeScreenLocalizations {
   /// TrufiBol arrivals and transport notices.
   ///
   /// In en, this message translates to:
-  /// **'Wait here'**
+  /// **'Boarding point on the map'**
   String get trufiBolBoarding;
 
   /// TrufiBol arrivals and transport notices.
@@ -1254,6 +1254,12 @@ abstract class HomeScreenLocalizations {
   /// In en, this message translates to:
   /// **'Event'**
   String get trufiBolNoticeEvent;
+
+  /// No description provided for @trufiBolNoticeMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get trufiBolNoticeMessage;
 
   /// No description provided for @trufiBolNoticeOther.
   ///
@@ -1324,7 +1330,7 @@ abstract class HomeScreenLocalizations {
   /// TrufiBol arrivals and transport notices.
   ///
   /// In en, this message translates to:
-  /// **'Unable to obtain a valid location. No arrivals were queried.'**
+  /// **'We could not get your location. Please try again.'**
   String get trufiBolLocationError;
 
   /// TrufiBol arrivals and transport notices.

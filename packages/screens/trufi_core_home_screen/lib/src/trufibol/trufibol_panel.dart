@@ -697,9 +697,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     // its compact height even when arrivals were expanded manually.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _tracking != null && _sheetController.isAttached) {
-        _sheetController.jumpTo(
-          MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35,
-        );
+        _sheetController.jumpTo(_compactSheetSize(context));
       }
     });
     unawaited(_resolveGeometry(selection));
@@ -716,9 +714,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     _tracking?.close();
     setState(() => _tracking = null);
     if (_sheetController.isAttached) {
-      _sheetController.jumpTo(
-        MediaQuery.textScalerOf(context).scale(1) > 1.3 ? .52 : .35,
-      );
+      _sheetController.jumpTo(_compactSheetSize(context));
     }
     _applyActivity();
     _publishLayers();
@@ -849,6 +845,17 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     );
   }
 
+  double _compactSheetSize(BuildContext context) {
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.3) return .52;
+    final size = MediaQuery.sizeOf(context);
+    final targetHeight = _showNotices
+        ? 300.0
+        : widget.itineraryDeparturesV2?.state.selectedVehicle != null
+        ? (size.width < 460 ? 300.0 : 260.0)
+        : 210.0;
+    return (targetHeight / size.height).clamp(.28, .62);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = HomeScreenLocalizations.of(context);
@@ -857,7 +864,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     final compactHeader =
         largeText ||
         MediaQuery.sizeOf(context).width <
-            (_tracking != null || selectedV2 != null ? 460 : 390);
+            (_tracking != null || selectedV2 != null ? 380 : 340);
     final title = Text(
       _showNotices
           ? l10n.trufiBolNotices
@@ -866,7 +873,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           : l10n.trufiBolArrivals,
       style: Theme.of(
         context,
-      ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
       maxLines: compactHeader ? null : 1,
       overflow: compactHeader ? null : TextOverflow.ellipsis,
     );
@@ -1045,9 +1052,14 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
                         cubit: widget.itineraryDeparturesV2!,
                         compact: false,
                         selectionEnabled: true,
-                        onVehicleSelected: (selected) => widget.onFocus(
-                          LatLng(selected.board.lat, selected.board.lon),
-                        ),
+                        onVehicleSelected: (selected) {
+                          widget.onFocus(
+                            LatLng(selected.board.lat, selected.board.lon),
+                          );
+                          if (_sheetController.isAttached) {
+                            _sheetController.jumpTo(_compactSheetSize(context));
+                          }
+                        },
                       )
               : widget.itineraryDepartures != null
               ? ItineraryArrivals(
@@ -1101,15 +1113,15 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       child: widget.onClose != null
           ? TrufiBottomSheet(
               controller: _sheetController,
-              initialChildSize: _showNotices || largeText ? .52 : .35,
-              minChildSize: MediaQuery.textScalerOf(context).scale(1) > 1.3
+              initialChildSize: _compactSheetSize(context),
+              minChildSize: largeText
                   ? .35
+                  : compactHeader
+                  ? (124 / MediaQuery.sizeOf(context).height).clamp(.18, .28)
                   : .18,
               maxChildSize: .85,
               snap: true,
-              snapSizes: _showNotices || largeText
-                  ? const [.35, .52]
-                  : const [.35],
+              snapSizes: [_compactSheetSize(context)],
               onHeightChanged: widget.onHeightChanged,
               header: header,
               child: content,
@@ -1117,7 +1129,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           : SizedBox(
               height:
                   MediaQuery.sizeOf(context).height *
-                  (_showNotices || largeText ? .62 : .35),
+                  (_showNotices || largeText
+                      ? .62
+                      : _compactSheetSize(context)),
               child: Column(
                 children: [
                   header,

@@ -661,7 +661,7 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
   String get trufiBolReference => 'Your reference · boarding unconfirmed';
 
   @override
-  String get trufiBolBoarding => 'Wait here';
+  String get trufiBolBoarding => 'Boarding point on the map';
 
   @override
   String get trufiBolExactReference =>
@@ -694,6 +694,9 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
 
   @override
   String get trufiBolNoticeEvent => 'Event';
+
+  @override
+  String get trufiBolNoticeMessage => 'Message';
 
   @override
   String get trufiBolNoticeOther => 'Other';
@@ -735,7 +738,7 @@ class HomeScreenLocalizationsEn extends HomeScreenLocalizations {
 
   @override
   String get trufiBolLocationError =>
-      'Unable to obtain a valid location. No arrivals were queried.';
+      'We could not get your location. Please try again.';
 
   @override
   String get trufiBolLocationAction => 'Enable location or retry';

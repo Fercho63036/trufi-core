@@ -704,7 +704,10 @@ void main() {
         location: FakeLocation()..fix = invalid,
       );
       expect(repo.calls, isEmpty);
-      expect(find.textContaining('No arrivals were queried'), findsOneWidget);
+      expect(
+        find.text('We could not get your location. Please try again.'),
+        findsOneWidget,
+      );
       await removePanel(tester);
     });
   }

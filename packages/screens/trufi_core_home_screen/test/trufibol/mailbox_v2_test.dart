@@ -237,7 +237,7 @@ void main() {
       expect(find.text('Policía 110 · Llamar'), findsOneWidget);
       expect(find.text('Bomberos 119 · Llamar'), findsOneWidget);
       final consent = find.text(
-        'Compartir mi traza GPS para identificar el vehículo',
+        'Compartir mi ubicación para identificar el vehículo',
       );
       await tester.scrollUntilVisible(
         consent,

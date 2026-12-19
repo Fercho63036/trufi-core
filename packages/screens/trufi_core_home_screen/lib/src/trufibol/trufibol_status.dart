@@ -49,7 +49,10 @@ class TrufiBolStatus<T> extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (notices && date != null)
-                      Text(l10n.trufiBolUpdated(trufiBolDate(context, date))),
+                      Text(
+                        l10n.trufiBolUpdated(trufiBolDate(context, date)),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     if (notices &&
                         ((stale ?? state.stale) ||
                             (state.error != null && date != null)))

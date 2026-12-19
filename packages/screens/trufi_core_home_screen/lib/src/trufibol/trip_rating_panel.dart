@@ -117,9 +117,12 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * .82,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .82,
+            ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
                   title: const Text('Calificar viaje'),
@@ -131,12 +134,17 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                     icon: const Icon(Icons.close),
                   ),
                 ),
-                Expanded(
+                Flexible(
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     children: [
                       if (_pending.line != null) Text('Línea ${_pending.line}'),
-                      Text('Matrícula ${_pending.plate} · OSM ${_pending.osm}'),
+                      Text(
+                        'Matrícula ${_pending.plate}',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
                       if (_storageError)
                         const Text(
                           'No se pudo guardar el estado. Inténtelo de nuevo.',
@@ -165,7 +173,7 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                         if (state.error != null)
                           Text(
                             state.error!.kind == TrufiBolErrorKind.rateLimited
-                                ? 'Límite de consultas. Inténtelo más tarde.'
+                                ? 'Intente nuevamente más tarde.'
                                 : 'No fue posible completar la operación.',
                           ),
                         if (state.types == null && !state.busy)
@@ -176,33 +184,56 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                         if (state.types != null &&
                             !state.types!.ratingAvailable)
                           const Text(
-                            'La calificación no está disponible en el catálogo.',
+                            'La calificación no está disponible en este momento.',
                           ),
                         if (state.types?.ratingAvailable == true) ...[
-                          const Text('¿Cómo fue su viaje?'),
+                          const SizedBox(height: 12),
+                          Text(
+                            '¿Cómo fue su viaje?',
+                            style: Theme.of(context).textTheme.titleMedium,
+                            textAlign: TextAlign.center,
+                          ),
                           _starsRow(
                             _stars,
                             (value) => setState(() => _stars = value),
+                            prominent: true,
                           ),
-                          for (final aspect in state.types!.ratingAspects) ...[
-                            Text(aspect.label),
-                            _starsRow(
-                              _aspects[aspect.code] ?? 0,
-                              (value) => setState(() {
-                                if (_aspects[aspect.code] == value) {
-                                  _aspects.remove(aspect.code);
-                                } else {
-                                  _aspects[aspect.code] = value;
-                                }
-                              }),
+                          for (final aspect in state.types!.ratingAspects)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Wrap(
+                                spacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    aspect.label,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
+                                  ),
+                                  _starsRow(
+                                    _aspects[aspect.code] ?? 0,
+                                    (value) => setState(() {
+                                      if (_aspects[aspect.code] == value) {
+                                        _aspects.remove(aspect.code);
+                                      } else {
+                                        _aspects[aspect.code] = value;
+                                      }
+                                    }),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
+                          const SizedBox(height: 8),
                           TextField(
                             controller: _comment,
                             maxLength: 2000,
+                            minLines: 2,
                             maxLines: 3,
                             decoration: const InputDecoration(
                               labelText: 'Comentario (opcional)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
                             ),
                           ),
                           FilledButton(
@@ -237,12 +268,21 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
     ),
   );
 
-  Widget _starsRow(int selected, ValueChanged<int> onSelected) => Wrap(
+  Widget _starsRow(
+    int selected,
+    ValueChanged<int> onSelected, {
+    bool prominent = false,
+  }) => Wrap(
+    alignment: prominent ? WrapAlignment.center : WrapAlignment.start,
     children: [
       for (var value = 1; value <= 5; value++)
         IconButton(
           tooltip: '$value ${value == 1 ? 'estrella' : 'estrellas'}',
           onPressed: _saving ? null : () => onSelected(value),
+          iconSize: prominent ? 32 : 24,
+          color: value <= selected
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.onSurfaceVariant,
           icon: Icon(value <= selected ? Icons.star : Icons.star_border),
         ),
     ],

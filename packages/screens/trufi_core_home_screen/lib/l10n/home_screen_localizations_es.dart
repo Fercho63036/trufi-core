@@ -663,7 +663,7 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
   String get trufiBolReference => 'Tu referencia · abordaje sin confirmar';
 
   @override
-  String get trufiBolBoarding => 'Espera aquí';
+  String get trufiBolBoarding => 'Punto de abordaje en el mapa';
 
   @override
   String get trufiBolExactReference =>
@@ -697,6 +697,9 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
 
   @override
   String get trufiBolNoticeEvent => 'Evento';
+
+  @override
+  String get trufiBolNoticeMessage => 'Mensaje';
 
   @override
   String get trufiBolNoticeOther => 'Otro';
@@ -739,7 +742,7 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
 
   @override
   String get trufiBolLocationError =>
-      'No se pudo obtener una ubicación válida. No se consultaron llegadas.';
+      'No pudimos obtener tu ubicación. Inténtalo de nuevo.';
 
   @override
   String get trufiBolLocationAction => 'Habilitar ubicación o reintentar';

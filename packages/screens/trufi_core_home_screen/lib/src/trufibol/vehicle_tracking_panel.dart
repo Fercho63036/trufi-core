@@ -36,6 +36,24 @@ class VehicleTrackingPanel extends StatelessWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            TrufiBolPlate(
+              plate: selection.vehicle.plate,
+              prominent: true,
+              simulated: cubit.gpsPosition?.simulated ?? false,
+            ),
+            TrufiBolEta(
+              etaMin: vehicle.etaMin,
+              available: !cubit.lastArrivalStale && !cubit.missing,
+              prominent: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
             RouteBadge(
               label: selection.line.line,
               color: theme.colorScheme.primary,
@@ -47,22 +65,6 @@ class VehicleTrackingPanel extends StatelessWidget {
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TrufiBolPlate(
-              plate: selection.vehicle.plate,
-              simulated: cubit.gpsPosition?.simulated ?? false,
-            ),
-            TrufiBolEta(
-              etaMin: vehicle.etaMin,
-              available: !cubit.lastArrivalStale && !cubit.missing,
             ),
           ],
         ),

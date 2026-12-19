@@ -113,14 +113,18 @@ class ItineraryArrivals extends StatelessWidget {
                         children: [
                           Wrap(
                             spacing: 8,
-                            runSpacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               RouteBadge(
                                 label: line.line,
                                 color: Theme.of(context).colorScheme.primary,
                                 variant: RouteBadgeVariant.chip,
                               ),
-                              Text(line.dest),
+                              Text(
+                                line.dest,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
                             ],
                           ),
                           VehicleArrivalCard(

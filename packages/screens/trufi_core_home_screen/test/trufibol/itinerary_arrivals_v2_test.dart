@@ -131,11 +131,12 @@ void main() {
     final context = tester.element(find.byType(ItineraryArrivalsV2));
     final l10n = HomeScreenLocalizations.of(context);
     expect(find.text(l10n.trufiBolEmpty), findsOneWidget);
-    expect(find.text('2: ${l10n.trufiBolNotFound}'), findsNothing);
+    expect(find.text(l10n.trufiBolNotFound), findsNothing);
     cubit.setActiveItinerary(unknown);
     await tester.pump();
     expect(find.text(l10n.trufiBolEmpty), findsNothing);
-    expect(find.text('2: ${l10n.trufiBolNotFound}'), findsOneWidget);
+    expect(find.text(l10n.trufiBolNotFound), findsOneWidget);
+    expect(find.text('2: ${l10n.trufiBolNotFound}'), findsNothing);
     expect(repository.calls, [
       [3, 2],
     ]);
@@ -200,6 +201,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Change vehicle or point'), findsOneWidget);
     expect(find.textContaining('V2-123'), findsWidgets);
+    expect(find.text('Boarding point on the map'), findsOneWidget);
+    expect(find.text('-17.39, -66.15'), findsNothing);
     await planner.selectItinerary(next);
     await tester.pumpAndSettle();
     expect(repo.ids, [101, 102]);
@@ -284,7 +287,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(TripRatingPanel), findsOneWidget);
-    expect(find.text('Matrícula V2-123 · OSM 101'), findsOneWidget);
+    expect(find.text('Matrícula V2-123'), findsOneWidget);
     expect(repo.sent, 0);
     await tester.ensureVisible(find.text('Omitir'));
     await tester.tap(find.text('Omitir'));
@@ -438,7 +441,7 @@ void main() {
     final config = HomeScreenTrufiBolConfig(repository: repo);
     integration.value = (config: config, arrivalsActive: false);
     await tester.pumpAndSettle();
-    expect(find.text('Matrícula PENDING · OSM 101'), findsOneWidget);
+    expect(find.text('Matrícula PENDING'), findsOneWidget);
     expect(repo.typesCalls, 1);
     integration.value = (config: config, arrivalsActive: true);
     await tester.pumpAndSettle();
@@ -494,7 +497,7 @@ void main() {
           geometryResolver: identityResolver(),
         ),
       );
-      expect(find.text('Matrícula OLDER · OSM 999'), findsOneWidget);
+      expect(find.text('Matrícula OLDER'), findsOneWidget);
       expect(repo.typesCalls, 0);
       await tester.tap(find.byTooltip('Calificar después'));
       await tester.pumpAndSettle();
@@ -508,7 +511,7 @@ void main() {
       await tester.ensureVisible(find.text('Finalicé mi viaje'));
       await tester.tap(find.text('Finalicé mi viaje'));
       await tester.pumpAndSettle();
-      expect(find.text('Matrícula OLDER · OSM 999'), findsOneWidget);
+      expect(find.text('Matrícula OLDER'), findsOneWidget);
       final saved = await PendingTripRatingStore().read();
       expect(saved?.osm, 999);
       expect(saved?.plate, 'OLDER');
