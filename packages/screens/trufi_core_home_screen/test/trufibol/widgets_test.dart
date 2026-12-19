@@ -74,6 +74,8 @@ class FakeLocation extends LocationService {
   @override
   LocationResult? get currentLocation => current;
   int permissionRequests = 0;
+  int locationRequests = 0;
+  Future<LocationResult?> Function()? onCurrentLocation;
   void updateFix(LocationResult? value) {
     current = value;
     notifyListeners();
@@ -96,6 +98,8 @@ class FakeLocation extends LocationService {
     dynamic accuracy,
     Duration? timeout,
   }) async {
+    locationRequests++;
+    if (onCurrentLocation != null) return onCurrentLocation!();
     if (failed) throw Exception('fixture failure');
     return fix;
   }
@@ -176,6 +180,199 @@ Future<void> removePanel(WidgetTester tester) async {
 
 void main() {
   installHomeTestDefaults();
+
+  testWidgets('notices renew an expired stationary fix and retain intervals', (
+    tester,
+  ) async {
+    final start = tester.binding.clock.now();
+    DateTime now() =>
+        fixtureTime.add(tester.binding.clock.now().difference(start));
+    final repo = WidgetNoticesV2Repository()..now = now;
+    final location = FakeLocation()
+      ..current = LocationResult(
+        latitude: -17.39,
+        longitude: -66.15,
+        timestamp: now(),
+      );
+    location.onCurrentLocation = () async =>
+        LocationResult(latitude: -17.39, longitude: -66.15, timestamp: now());
+    await pumpPanel(
+      tester,
+      configFor(
+        repo,
+        departures: false,
+        clock: now,
+        notices: TrufiBolNoticesConfig.v2(),
+      ),
+      location: location,
+    );
+    expect(repo.v2Calls, hasLength(1));
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pumpAndSettle();
+    expect(repo.v2Calls, hasLength(2));
+    expect(location.locationRequests, 0);
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pumpAndSettle();
+    expect(location.locationRequests, 1);
+    expect(repo.v2Calls, hasLength(3));
+    expect(find.text('Cochabamba'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 59));
+    expect(repo.v2Calls, hasLength(3));
+    await removePanel(tester);
+  });
+
+  testWidgets('notices reject failed, denied and invalid location renewal', (
+    tester,
+  ) async {
+    final repo = WidgetNoticesV2Repository();
+    final location = FakeLocation()..failed = true;
+    await pumpPanel(
+      tester,
+      configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+      location: location,
+    );
+    expect(location.locationRequests, 1);
+    expect(repo.v2Calls, isEmpty);
+    expect(find.text('Location temporarily unavailable'), findsOneWidget);
+    await removePanel(tester);
+
+    final denied = FakeLocation()..permission = LocationPermissionStatus.denied;
+    await pumpPanel(
+      tester,
+      configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+      location: denied,
+    );
+    expect(denied.locationRequests, 0);
+    expect(denied.permissionRequests, 0);
+    expect(repo.v2Calls, isEmpty);
+    await removePanel(tester);
+
+    for (final fix in [
+      const LocationResult(latitude: 91, longitude: 0),
+      LocationResult(
+        latitude: -17,
+        longitude: -66,
+        timestamp: fixtureTime.add(const Duration(seconds: 1)),
+      ),
+      LocationResult(
+        latitude: -17,
+        longitude: -66,
+        timestamp: fixtureTime.subtract(const Duration(seconds: 120)),
+      ),
+      const LocationResult(latitude: -17, longitude: -66),
+    ]) {
+      final invalid = FakeLocation()..fix = fix;
+      await pumpPanel(
+        tester,
+        configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+        location: invalid,
+      );
+      expect(repo.v2Calls, isEmpty);
+      expect(find.text('Location temporarily unavailable'), findsOneWidget);
+      await removePanel(tester);
+    }
+  });
+
+  testWidgets(
+    'notices timeout, avoid duplicate fixes and discard late replies',
+    (tester) async {
+      final pending = Completer<LocationResult?>();
+      final repo = WidgetNoticesV2Repository();
+      final location = FakeLocation()..onCurrentLocation = () => pending.future;
+      final alive = ValueNotifier(true);
+      await pumpPanel(
+        tester,
+        configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+        location: location,
+        hostAlive: alive,
+        settle: false,
+      );
+      expect(location.locationRequests, 1);
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(repo.v2Calls, isEmpty);
+      expect(find.text('Location temporarily unavailable'), findsOneWidget);
+      alive.value = false;
+      await tester.pump();
+      alive.value = true;
+      await tester.pump();
+      expect(location.locationRequests, 1);
+      await removePanel(tester);
+      pending.complete(
+        LocationResult(latitude: -17, longitude: -66, timestamp: fixtureTime),
+      );
+      await tester.pump();
+      expect(repo.v2Calls, isEmpty);
+      alive.dispose();
+    },
+  );
+
+  testWidgets(
+    'notices recover after a failed fix and reject a paused response',
+    (tester) async {
+      final start = tester.binding.clock.now();
+      DateTime now() =>
+          fixtureTime.add(tester.binding.clock.now().difference(start));
+      final repo = WidgetNoticesV2Repository()..now = now;
+      final pending = Completer<LocationResult?>();
+      final location = FakeLocation()..failed = true;
+      await pumpPanel(
+        tester,
+        configFor(
+          repo,
+          departures: false,
+          clock: now,
+          notices: TrufiBolNoticesConfig.v2(),
+        ),
+        location: location,
+      );
+      expect(repo.v2Calls, isEmpty);
+      location.onCurrentLocation = () => pending.future;
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pump();
+      expect(location.locationRequests, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      pending.complete(
+        LocationResult(latitude: -18, longitude: -65, timestamp: now()),
+      );
+      await tester.pump();
+      expect(repo.v2Calls, isEmpty);
+      location.onCurrentLocation = () async =>
+          LocationResult(latitude: -17.39, longitude: -66.15, timestamp: now());
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(repo.v2Calls.single.lat, -17.39);
+      expect(find.text('Cochabamba'), findsOneWidget);
+      await removePanel(tester);
+    },
+  );
+
+  testWidgets('notices reject a location started before reactivation', (
+    tester,
+  ) async {
+    final pending = Completer<LocationResult?>();
+    final repo = WidgetNoticesV2Repository();
+    final location = FakeLocation()..onCurrentLocation = () => pending.future;
+    await pumpPanel(
+      tester,
+      configFor(repo, departures: false, notices: TrufiBolNoticesConfig.v2()),
+      location: location,
+      settle: false,
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(location.locationRequests, 1);
+    pending.complete(
+      LocationResult(latitude: -18, longitude: -65, timestamp: fixtureTime),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(repo.v2Calls, isEmpty);
+    await removePanel(tester);
+  });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
     testWidgets(

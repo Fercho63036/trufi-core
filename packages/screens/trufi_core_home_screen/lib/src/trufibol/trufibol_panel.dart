@@ -143,11 +143,86 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   bool _noticeUsedGps = false;
   LocationPermissionStatus? _noticePermission;
   Future<void>? _noticePermissionCheck;
+  Future<LocationResult?>? _noticeLocationRequest;
+  int? _noticeRequestGeneration;
+  LocationResult? _noticeRenewedFix;
+  int _noticeActivityGeneration = 0;
   Timer? _noticeFixExpiry;
 
   Future<void> _refreshNoticesPoint() async {
+    final generation = _noticeActivityGeneration;
+    final service = widget.locationService;
     await (_noticePermissionCheck ??= _checkNoticesPermission());
-    if (mounted && _notices.active) _updateNoticesPoint(force: true);
+    if (!_acceptNoticeActivity(generation, service)) return;
+    _updateNoticesPoint(force: true);
+    if (_noticePermission != LocationPermissionStatus.granted ||
+        service.lastPermissionStatus != LocationPermissionStatus.granted ||
+        _validNoticeFix(_latestNoticeFix(service))) {
+      return;
+    }
+    if (_noticeLocationRequest == null) {
+      _noticeRequestGeneration = generation;
+      _noticeLocationRequest = _requestNoticeLocation(service);
+    }
+    final request = _noticeLocationRequest!;
+    final requestGeneration = _noticeRequestGeneration;
+    LocationResult? fix;
+    try {
+      fix = await request.timeout(const Duration(seconds: 15));
+    } catch (_) {
+      return;
+    }
+    if (requestGeneration != generation ||
+        !_acceptNoticeActivity(generation, service) ||
+        service.lastPermissionStatus != LocationPermissionStatus.granted ||
+        !_validNoticeFix(fix)) {
+      return;
+    }
+    _noticeRenewedFix = fix;
+    _updateNoticesPoint(force: true);
+  }
+
+  bool _acceptNoticeActivity(int generation, LocationService service) =>
+      mounted &&
+      _notices.active &&
+      generation == _noticeActivityGeneration &&
+      identical(service, widget.locationService);
+
+  Future<LocationResult?> _requestNoticeLocation(LocationService service) {
+    late final Future<LocationResult?> request;
+    request = (() async {
+      try {
+        return await service.getCurrentLocation(
+          timeout: const Duration(seconds: 15),
+        );
+      } catch (_) {
+        return null;
+      } finally {
+        if (identical(_noticeLocationRequest, request)) {
+          _noticeLocationRequest = null;
+          _noticeRequestGeneration = null;
+        }
+      }
+    })();
+    return request;
+  }
+
+  bool _validNoticeFix(LocationResult? fix) {
+    final timestamp = fix?.timestamp;
+    final now = widget.config.clock();
+    return fix != null &&
+        timestamp != null &&
+        !timestamp.isAfter(now) &&
+        now.difference(timestamp) < _noticeFixLifetime &&
+        validTrufiBolCoordinates(fix.latitude, fix.longitude);
+  }
+
+  LocationResult? _latestNoticeFix(LocationService service) {
+    final current = service.currentLocation;
+    final renewed = _noticeRenewedFix;
+    if (!_validNoticeFix(current)) return renewed;
+    if (!_validNoticeFix(renewed)) return current;
+    return renewed!.timestamp!.isAfter(current!.timestamp!) ? renewed : current;
   }
 
   Future<void> _checkNoticesPermission() async {
@@ -174,7 +249,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     if (!_notices.active) return;
     _noticeFixExpiry?.cancel();
     final service = widget.locationService;
-    final gps = service.currentLocation;
+    final gps = _latestNoticeFix(service);
     final timestamp = gps?.timestamp;
     final now = widget.config.clock();
     final checkedPermission = service.lastPermissionStatus;
@@ -184,19 +259,14 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         ? checkedPermission
         : _noticePermission ?? checkedPermission;
     final useGps =
-        permission == LocationPermissionStatus.granted &&
-        gps != null &&
-        timestamp != null &&
-        !timestamp.isAfter(now) &&
-        now.difference(timestamp) < _noticeFixLifetime &&
-        validTrufiBolCoordinates(gps.latitude, gps.longitude);
+        permission == LocationPermissionStatus.granted && _validNoticeFix(gps);
     final area = widget.config.notices;
     LatLng? point;
     if (useGps) {
       _noticeUsedGps = true;
-      point = LatLng(gps.latitude, gps.longitude);
+      point = LatLng(gps!.latitude, gps.longitude);
       _noticeFixExpiry = Timer(
-        timestamp.add(_noticeFixLifetime).difference(now),
+        timestamp!.add(_noticeFixLifetime).difference(now),
         _updateNoticesPoint,
       );
     } else if (!_noticeUsedGps) {
@@ -227,6 +297,8 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
   void didUpdateWidget(covariant TrufiBolPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.locationService != widget.locationService) {
+      _noticeActivityGeneration++;
+      _noticeRenewedFix = null;
       oldWidget.locationService.removeListener(_updateNoticesPoint);
       widget.locationService.addListener(_updateNoticesPoint);
       _noticePermission = null;
@@ -362,6 +434,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         _showNotices &&
         widget.config.repository is TrufiBolNoticesV2Repository;
     final activatingNotices = noticesActive && !_notices.active;
+    if (!noticesActive && _notices.active) _noticeActivityGeneration++;
     _notices.setActive(noticesActive);
     if (activatingNotices) {
       // Revalidate a retained position even if the next HTTP read is not due.
@@ -726,6 +799,7 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
 
   @override
   void dispose() {
+    _noticeActivityGeneration++;
     _locationGeneration++;
     _geometryGeneration++;
     widget.locationService.removeListener(_updateNoticesPoint);
