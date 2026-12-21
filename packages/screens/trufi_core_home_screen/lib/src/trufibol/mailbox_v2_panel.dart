@@ -30,6 +30,53 @@ class MailboxV2Panel extends StatefulWidget {
   State<MailboxV2Panel> createState() => _MailboxV2PanelState();
 }
 
+class _MailboxDraftSnapshot {
+  const _MailboxDraftSnapshot({
+    required this.generation,
+    required this.riding,
+    required this.incident,
+    required this.locationRequested,
+    required this.consent,
+  });
+
+  final int generation;
+  final bool? riding;
+  final DateTime? incident;
+  final bool locationRequested, consent;
+
+  bool matches(_MailboxV2PanelState panel) =>
+      panel.mounted &&
+      generation == panel._permissionGeneration &&
+      riding == panel._riding &&
+      incident == panel._incident &&
+      locationRequested == panel._locationRequested &&
+      consent == panel._consent;
+}
+
+bool _needsFreshLocation(
+  LocationResult? fix,
+  DateTime? recordingStart,
+  DateTime now,
+) =>
+    fix == null ||
+    fix.timestamp == null ||
+    (recordingStart != null && fix.timestamp!.isBefore(recordingStart)) ||
+    fix.timestamp!.isAfter(now) ||
+    now.difference(fix.timestamp!) > const Duration(seconds: 30);
+
+List<MailboxTracePoint> _validReportTrace(
+  List<MailboxTracePoint> points,
+  DateTime now,
+) => points
+    .where(
+      (point) =>
+          point.valid &&
+          !point.ts.isAfter(now) &&
+          now.difference(point.ts) <= const Duration(minutes: 3),
+    )
+    .take(40)
+    .toList();
+
 class _MailboxV2PanelState extends State<MailboxV2Panel>
     with WidgetsBindingObserver {
   late final MailboxV2Cubit _cubit;
@@ -74,11 +121,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     }
     var fix = service.isTracking ? service.currentLocation : null;
     final now = widget.clock();
-    if (fix == null ||
-        fix.timestamp == null ||
-        (recordingStart != null && fix.timestamp!.isBefore(recordingStart)) ||
-        fix.timestamp!.isAfter(now) ||
-        now.difference(fix.timestamp!) > const Duration(seconds: 30)) {
+    if (_needsFreshLocation(fix, recordingStart, now)) {
       fix = await service.getCurrentLocation(
         timeout: const Duration(seconds: 10),
       );
@@ -291,67 +334,79 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       !point.ts.isAfter(now) &&
       now.difference(point.ts) <= const Duration(seconds: 30);
 
+  MailboxTracePoint? _freshPointOrNull(MailboxTracePoint? point) =>
+      point != null && _freshPoint(point, widget.clock()) ? point : null;
+
+  List<MailboxTracePoint> _currentReportTrace(bool? riding, bool consent) {
+    if (riding != true || !consent) return [];
+    final now = widget.clock();
+    return _validReportTrace(_cubit.trace, now);
+  }
+
+  MailboxReport _buildReport(
+    List<MailboxTracePoint> trace,
+    MailboxTracePoint? point,
+  ) => MailboxReport(
+    kind: _kind!,
+    type: _type,
+    text: _text.text,
+    osm: _osm,
+    plate: _plate.text,
+    trace: trace,
+    ts: trace.isEmpty ? _incident ?? point?.ts : null,
+    lat: point?.lat,
+    lon: point?.lon,
+    wantsReply: _reply,
+    name: _name.text,
+    phone: _phone.text,
+    email: _email.text,
+  );
+
   Future<void> _submitReport() async {
     if (!_form.currentState!.validate()) return;
-    final generation = _permissionGeneration;
-    final riding = _riding;
-    final incident = _incident;
-    final requested = _locationRequested;
-    final consent = _consent;
-    bool sameDraft() =>
-        mounted &&
-        generation == _permissionGeneration &&
-        riding == _riding &&
-        incident == _incident &&
-        requested == _locationRequested &&
-        consent == _consent;
+    final draft = _MailboxDraftSnapshot(
+      generation: _permissionGeneration,
+      riding: _riding,
+      incident: _incident,
+      locationRequested: _locationRequested,
+      consent: _consent,
+    );
 
-    List<MailboxTracePoint> currentTrace() {
-      if (riding != true || !consent) return [];
-      final now = widget.clock();
-      return _cubit.trace
-          .where(
-            (point) =>
-                point.valid &&
-                !point.ts.isAfter(now) &&
-                now.difference(point.ts) <= const Duration(minutes: 3),
-          )
-          .take(40)
-          .toList();
-    }
-
-    var trace = currentTrace();
-    MailboxTracePoint? point = riding == true && consent
+    var trace = _currentReportTrace(draft.riding, draft.consent);
+    MailboxTracePoint? point = draft.riding == true && draft.consent
         ? (trace.isNotEmpty ? trace.last : null)
         : _incidentPoint;
-    if (point != null && !_freshPoint(point, widget.clock())) point = null;
+    point = _freshPointOrNull(point);
 
     // Only the live vehicle-identification location may be refreshed here.
     // A captured incident location must be selected again by the user.
-    if (riding == true && consent && requested && point == null) {
+    if (draft.riding == true &&
+        draft.consent &&
+        draft.locationRequested &&
+        point == null) {
       MailboxTracePoint? sampled;
       try {
         sampled = await _sample(null);
       } catch (_) {
         // The existing dialog handles a failed or unavailable GPS fix.
       }
-      if (!sameDraft()) return;
+      if (!draft.matches(this)) return;
       if (sampled != null && _freshPoint(sampled, widget.clock())) {
         _cubit.tryAppendTracePoint(sampled);
       }
-      trace = currentTrace();
+      trace = _currentReportTrace(draft.riding, draft.consent);
       final latest = trace.isNotEmpty ? trace.last : null;
       point = latest != null && _freshPoint(latest, widget.clock())
           ? latest
           : sampled;
-      if (point != null && !_freshPoint(point, widget.clock())) point = null;
+      point = _freshPointOrNull(point);
     }
 
-    trace = currentTrace();
-    if (point != null && !_freshPoint(point, widget.clock())) point = null;
+    trace = _currentReportTrace(draft.riding, draft.consent);
+    point = _freshPointOrNull(point);
 
     if (_locationRequested && point == null) {
-      if (!mounted || !sameDraft()) return;
+      if (!mounted || !draft.matches(this)) return;
       final sendWithoutGps = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -371,29 +426,13 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
           ],
         ),
       );
-      if (!sameDraft() || sendWithoutGps != true) return;
+      if (!draft.matches(this) || sendWithoutGps != true) return;
       trace = [];
       point = null;
     } else {
-      if (!sameDraft()) return;
+      if (!draft.matches(this)) return;
     }
-    await _cubit.submit(
-      MailboxReport(
-        kind: _kind!,
-        type: _type,
-        text: _text.text,
-        osm: _osm,
-        plate: _plate.text,
-        trace: trace,
-        ts: trace.isEmpty ? _incident ?? point?.ts : null,
-        lat: point?.lat,
-        lon: point?.lon,
-        wantsReply: _reply,
-        name: _name.text,
-        phone: _phone.text,
-        email: _email.text,
-      ),
-    );
+    await _cubit.submit(_buildReport(trace, point));
   }
 
   @override
@@ -583,6 +622,195 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     ),
   ];
 
+  List<Widget> _categoryFields(MailboxV2State state) => [
+    const SizedBox(height: 8),
+    DropdownButtonFormField<String>(
+      initialValue: _kind,
+      decoration: const InputDecoration(
+        labelText: 'Categoría',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      isExpanded: true,
+      itemHeight: null,
+      items: [
+        for (final choice in state.types!.kinds)
+          DropdownMenuItem(value: choice.code, child: Text(choice.label)),
+      ],
+      validator: (value) => value == null ? 'Seleccione una categoría' : null,
+      onChanged: (value) => setState(() {
+        _kind = value;
+        _type = null;
+      }),
+    ),
+    if (_kind == 'emergencia') ...[
+      const Text(
+        'En peligro inmediato, contacte a los servicios oficiales. El buzón envía un reporte a la organización y no es un servicio de emergencia.',
+      ),
+      for (final item in [('Policía', '110'), ('Bomberos', '119')])
+        OutlinedButton.icon(
+          onPressed: () => _callEmergency(item.$2),
+          icon: const Icon(Icons.phone),
+          label: Text('${item.$1} ${item.$2} · Llamar'),
+        ),
+    ],
+    if (_kind == 'reclamo') ...[
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        key: const ValueKey('complaint-type'),
+        initialValue: _type,
+        isExpanded: true,
+        itemHeight: null,
+        decoration: const InputDecoration(
+          labelText: 'Tipo de reclamo',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        items: [
+          for (final choice in state.types!.complaintTypes)
+            DropdownMenuItem(value: choice.code, child: Text(choice.label)),
+        ],
+        validator: (value) => value == null ? 'Seleccione el tipo' : null,
+        onChanged: (value) => setState(() => _type = value),
+      ),
+    ],
+    _field(
+      _text,
+      switch (_kind) {
+        'objeto_perdido' => 'Describa el objeto perdido',
+        'via' => 'Describa el problema en la vía',
+        'info_incorrecta' => '¿Qué información es incorrecta?',
+        _ => 'Describa lo ocurrido (opcional)',
+      },
+      maxLength: 2000,
+      maxLines: 3,
+    ),
+  ];
+
+  List<Widget> _vehicleFields() => [
+    const SizedBox(height: 8),
+    Text('Datos del vehículo', style: Theme.of(context).textTheme.titleSmall),
+    OutlinedButton(
+      onPressed: _routeLoading ? null : _chooseRoute,
+      child: Text(
+        _osm == null
+            ? 'Elegir línea (opcional)'
+            : _line == null || _line!.isEmpty
+            ? 'Línea seleccionada'
+            : 'Línea $_line',
+      ),
+    ),
+    if (_osm != null)
+      TextButton(
+        onPressed: () => setState(() {
+          _osm = null;
+          _line = null;
+          _plate.clear();
+        }),
+        child: const Text('Quitar línea'),
+      ),
+    _field(_plate, 'Matrícula (si la conoce)'),
+    if (_riding == false)
+      TextButton(
+        onPressed: _chooseDate,
+        child: Text(
+          _incident == null
+              ? 'Fecha y hora del incidente (opcional)'
+              : '${MaterialLocalizations.of(context).formatMediumDate(_incident!)} · ${TimeOfDay.fromDateTime(_incident!).format(context)}',
+        ),
+      ),
+  ];
+
+  List<Widget> _locationFields(MailboxV2State state) => [
+    if (_riding == false || !_consent) ...[
+      OutlinedButton(
+        onPressed: _permissionPending
+            ? null
+            : () {
+                _locationRequested = true;
+                _captureIncidentPoint();
+              },
+        child: Text(
+          _incidentPoint == null
+              ? 'Usar ubicación actual del incidente (opcional)'
+              : 'Ubicación del incidente incluida',
+        ),
+      ),
+      if (_incidentPoint != null)
+        TextButton(
+          onPressed: () => setState(() {
+            _incidentPoint = null;
+            _locationRequested = false;
+          }),
+          child: const Text('Quitar ubicación'),
+        ),
+    ],
+    if (_riding == true) ...[
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _consent,
+        title: const Text(
+          'Compartir mi ubicación para identificar el vehículo',
+        ),
+        subtitle: const Text(
+          'Se registra tu ubicación durante un máximo de 3 minutos. TrufiBol la elimina después de 7 días.',
+        ),
+        onChanged: (value) {
+          setState(() => _consent = value ?? false);
+          if (_consent) {
+            _incidentPoint = null;
+            _locationRequested = true;
+            _startTrace();
+          } else {
+            _permissionGeneration++;
+            _cubit.clearTrace();
+            _locationRequested = false;
+            setState(() => _permissionPending = false);
+          }
+        },
+      ),
+      if (_consent)
+        Text(
+          state.recording
+              ? 'Recopilando ubicación…'
+              : state.samples > 0
+              ? 'Ubicación incluida'
+              : 'Ubicación aún no disponible',
+        ),
+      if (state.recording)
+        TextButton(
+          onPressed: _cubit.stopTrace,
+          child: const Text('Finalizar captura'),
+        ),
+    ],
+  ];
+
+  List<Widget> _contactFields() => [
+    const SizedBox(height: 8),
+    SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Quiero que me contacten'),
+      value: _reply,
+      onChanged: (value) => setState(() {
+        _reply = value;
+        if (!value) {
+          _name.clear();
+          _phone.clear();
+          _email.clear();
+        }
+      }),
+    ),
+    if (_reply) ...[
+      _field(_name, 'Nombre'),
+      _field(_phone, 'Teléfono', keyboardType: TextInputType.phone),
+      _field(
+        _email,
+        'Correo electrónico',
+        keyboardType: TextInputType.emailAddress,
+      ),
+    ],
+  ];
+
   List<Widget> _reportForm(MailboxV2State state) => [
     Form(
       key: _form,
@@ -615,194 +843,10 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
             ],
           ),
           if (_riding != null) ...[
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _kind,
-              decoration: const InputDecoration(
-                labelText: 'Categoría',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              isExpanded: true,
-              itemHeight: null,
-              items: [
-                for (final choice in state.types!.kinds)
-                  DropdownMenuItem(
-                    value: choice.code,
-                    child: Text(choice.label),
-                  ),
-              ],
-              validator: (value) =>
-                  value == null ? 'Seleccione una categoría' : null,
-              onChanged: (value) => setState(() {
-                _kind = value;
-                _type = null;
-              }),
-            ),
-            if (_kind == 'emergencia') ...[
-              const Text(
-                'En peligro inmediato, contacte a los servicios oficiales. El buzón envía un reporte a la organización y no es un servicio de emergencia.',
-              ),
-              for (final item in [('Policía', '110'), ('Bomberos', '119')])
-                OutlinedButton.icon(
-                  onPressed: () => _callEmergency(item.$2),
-                  icon: const Icon(Icons.phone),
-                  label: Text('${item.$1} ${item.$2} · Llamar'),
-                ),
-            ],
-            if (_kind == 'reclamo') ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('complaint-type'),
-                initialValue: _type,
-                isExpanded: true,
-                itemHeight: null,
-                decoration: const InputDecoration(
-                  labelText: 'Tipo de reclamo',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  for (final choice in state.types!.complaintTypes)
-                    DropdownMenuItem(
-                      value: choice.code,
-                      child: Text(choice.label),
-                    ),
-                ],
-                validator: (value) =>
-                    value == null ? 'Seleccione el tipo' : null,
-                onChanged: (value) => setState(() => _type = value),
-              ),
-            ],
-            _field(
-              _text,
-              switch (_kind) {
-                'objeto_perdido' => 'Describa el objeto perdido',
-                'via' => 'Describa el problema en la vía',
-                'info_incorrecta' => '¿Qué información es incorrecta?',
-                _ => 'Describa lo ocurrido (opcional)',
-              },
-              maxLength: 2000,
-              maxLines: 3,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Datos del vehículo',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            OutlinedButton(
-              onPressed: _routeLoading ? null : _chooseRoute,
-              child: Text(
-                _osm == null
-                    ? 'Elegir línea (opcional)'
-                    : _line == null || _line!.isEmpty
-                    ? 'Línea seleccionada'
-                    : 'Línea $_line',
-              ),
-            ),
-            if (_osm != null)
-              TextButton(
-                onPressed: () => setState(() {
-                  _osm = null;
-                  _line = null;
-                  _plate.clear();
-                }),
-                child: const Text('Quitar línea'),
-              ),
-            _field(_plate, 'Matrícula (si la conoce)'),
-            if (_riding == false)
-              TextButton(
-                onPressed: _chooseDate,
-                child: Text(
-                  _incident == null
-                      ? 'Fecha y hora del incidente (opcional)'
-                      : '${MaterialLocalizations.of(context).formatMediumDate(_incident!)} · ${TimeOfDay.fromDateTime(_incident!).format(context)}',
-                ),
-              ),
-            if (_riding == false || !_consent) ...[
-              OutlinedButton(
-                onPressed: _permissionPending
-                    ? null
-                    : () {
-                        _locationRequested = true;
-                        _captureIncidentPoint();
-                      },
-                child: Text(
-                  _incidentPoint == null
-                      ? 'Usar ubicación actual del incidente (opcional)'
-                      : 'Ubicación del incidente incluida',
-                ),
-              ),
-              if (_incidentPoint != null)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _incidentPoint = null;
-                    _locationRequested = false;
-                  }),
-                  child: const Text('Quitar ubicación'),
-                ),
-            ],
-            if (_riding == true) ...[
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _consent,
-                title: const Text(
-                  'Compartir mi ubicación para identificar el vehículo',
-                ),
-                subtitle: const Text(
-                  'Se registra tu ubicación durante un máximo de 3 minutos. TrufiBol la elimina después de 7 días.',
-                ),
-                onChanged: (value) {
-                  setState(() => _consent = value ?? false);
-                  if (_consent) {
-                    _incidentPoint = null;
-                    _locationRequested = true;
-                    _startTrace();
-                  } else {
-                    _permissionGeneration++;
-                    _cubit.clearTrace();
-                    _locationRequested = false;
-                    setState(() => _permissionPending = false);
-                  }
-                },
-              ),
-              if (_consent)
-                Text(
-                  state.recording
-                      ? 'Recopilando ubicación…'
-                      : state.samples > 0
-                      ? 'Ubicación incluida'
-                      : 'Ubicación aún no disponible',
-                ),
-              if (state.recording)
-                TextButton(
-                  onPressed: _cubit.stopTrace,
-                  child: const Text('Finalizar captura'),
-                ),
-            ],
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Quiero que me contacten'),
-              value: _reply,
-              onChanged: (value) => setState(() {
-                _reply = value;
-                if (!value) {
-                  _name.clear();
-                  _phone.clear();
-                  _email.clear();
-                }
-              }),
-            ),
-            if (_reply) ...[
-              _field(_name, 'Nombre'),
-              _field(_phone, 'Teléfono', keyboardType: TextInputType.phone),
-              _field(
-                _email,
-                'Correo electrónico',
-                keyboardType: TextInputType.emailAddress,
-              ),
-            ],
+            ..._categoryFields(state),
+            ..._vehicleFields(),
+            ..._locationFields(state),
+            ..._contactFields(),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: _permissionPending ? null : _submitReport,

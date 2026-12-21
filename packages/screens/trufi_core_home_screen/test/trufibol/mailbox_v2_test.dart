@@ -589,6 +589,90 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     location.dispose();
   });
+  testWidgets('changing the riding draft discards a pending GPS renewal', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(seconds: 31));
+    final pending = Completer<LocationResult?>();
+    location.nextFix = () => pending.future;
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tapMailboxButton(tester, 'No / antes');
+    pending.complete(
+      LocationResult(latitude: -17.3, longitude: -66, timestamp: now),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.reports, isEmpty);
+    expect(find.text('Esperar ubicación'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('future GPS renewal requires an explicit GPS-free choice', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(seconds: 31));
+    location.nextFix = () async => LocationResult(
+      latitude: -17.2,
+      longitude: -66,
+      timestamp: now.add(const Duration(seconds: 1)),
+    );
+    await tapMailboxButton(tester, 'Enviar reporte');
+    expect(repo.reports, isEmpty);
+    expect(find.text('Esperar ubicación'), findsOneWidget);
+    await tester.tap(find.text('Enviar sin GPS'));
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.trace, isEmpty);
+    expect(repo.reports.single.lat, isNull);
+    expect(repo.reports.single.lon, isNull);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('uncertain submission clears private fields and allows lookup', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => fixtureTime);
+    repo.onSubmit = () async =>
+        throw const TrufiBolException(TrufiBolErrorKind.timeout);
+    await prepareMailboxReport(
+      tester,
+      repo,
+      location,
+      () => fixtureTime,
+      riding: false,
+    );
+    await tester.enterText(find.byType(TextFormField).last, '123ABC');
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(repo.reports, hasLength(1));
+    expect(repo.reports.single.plate, '123ABC');
+    expect(find.text('Enviar reporte'), findsNothing);
+    expect(find.text('Consultar estado'), findsOneWidget);
+    expect(find.text('123ABC'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).last, 'TICKET123');
+    await tapMailboxButton(tester, 'Consultar estado');
+    await tester.pumpAndSettle();
+    expect(find.text('Ticket TICKET123\nEstado: En revisión'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
   testWidgets(
     'HomeScreen opens mailbox, sends report without location or contact, checks ticket',
     (tester) async {
