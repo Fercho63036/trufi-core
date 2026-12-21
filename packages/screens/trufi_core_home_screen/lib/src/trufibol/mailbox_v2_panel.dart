@@ -43,6 +43,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
   bool? _riding;
   bool _reply = false, _lookup = false, _routeLoading = false, _consent = false;
   bool _permissionPending = false;
+  bool _locationRequested = false;
   bool _receiptShown = false;
   int _permissionGeneration = 0;
   String? _kind, _type, _line;
@@ -66,24 +67,24 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     _cubit.load();
   }
 
-  Future<MailboxTracePoint?> _sample() async {
+  Future<MailboxTracePoint?> _sample(DateTime? recordingStart) async {
     final service = widget.locationService;
     if (await service.checkPermission() != LocationPermissionStatus.granted) {
       return null;
     }
-    if (!service.isTracking) {
-      final fix = await service.getCurrentLocation(
+    var fix = service.isTracking ? service.currentLocation : null;
+    final now = widget.clock();
+    if (fix == null ||
+        fix.timestamp == null ||
+        (recordingStart != null && fix.timestamp!.isBefore(recordingStart)) ||
+        fix.timestamp!.isAfter(now) ||
+        now.difference(fix.timestamp!) > const Duration(seconds: 30)) {
+      fix = await service.getCurrentLocation(
         timeout: const Duration(seconds: 10),
       );
-      if (fix == null) return null;
     }
-    final position = service.lastKnownPosition;
-    if (position == null) return null;
-    return MailboxTracePoint(
-      position.timestamp,
-      position.latitude,
-      position.longitude,
-    );
+    if (fix?.timestamp == null) return null;
+    return MailboxTracePoint(fix!.timestamp!, fix.latitude, fix.longitude);
   }
 
   @override
@@ -93,6 +94,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       _permissionGeneration++;
       _cubit.clearTrace();
       _incidentPoint = null;
+      _locationRequested = false;
       if (mounted) {
         setState(() {
           _consent = false;
@@ -192,7 +194,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       }
       if (!mounted || generation != _permissionGeneration) return;
       final point = permission == LocationPermissionStatus.granted
-          ? await _sample()
+          ? await _sample(null)
           : null;
       if (!mounted || generation != _permissionGeneration) return;
       if (point != null &&
@@ -278,9 +280,120 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
   void _clearPrivateFields() {
     _incidentPoint = null;
     _incident = null;
+    _locationRequested = false;
     for (final controller in [_text, _plate, _name, _phone, _email]) {
       controller.clear();
     }
+  }
+
+  bool _freshPoint(MailboxTracePoint point, DateTime now) =>
+      point.valid &&
+      !point.ts.isAfter(now) &&
+      now.difference(point.ts) <= const Duration(seconds: 30);
+
+  Future<void> _submitReport() async {
+    if (!_form.currentState!.validate()) return;
+    final generation = _permissionGeneration;
+    final riding = _riding;
+    final incident = _incident;
+    final requested = _locationRequested;
+    final consent = _consent;
+    bool sameDraft() =>
+        mounted &&
+        generation == _permissionGeneration &&
+        riding == _riding &&
+        incident == _incident &&
+        requested == _locationRequested &&
+        consent == _consent;
+
+    List<MailboxTracePoint> currentTrace() {
+      if (riding != true || !consent) return [];
+      final now = widget.clock();
+      return _cubit.trace
+          .where(
+            (point) =>
+                point.valid &&
+                !point.ts.isAfter(now) &&
+                now.difference(point.ts) <= const Duration(minutes: 3),
+          )
+          .take(40)
+          .toList();
+    }
+
+    var trace = currentTrace();
+    MailboxTracePoint? point = riding == true && consent
+        ? (trace.isNotEmpty ? trace.last : null)
+        : _incidentPoint;
+    if (point != null && !_freshPoint(point, widget.clock())) point = null;
+
+    // Only the live vehicle-identification location may be refreshed here.
+    // A captured incident location must be selected again by the user.
+    if (riding == true && consent && requested && point == null) {
+      MailboxTracePoint? sampled;
+      try {
+        sampled = await _sample(null);
+      } catch (_) {
+        // The existing dialog handles a failed or unavailable GPS fix.
+      }
+      if (!sameDraft()) return;
+      if (sampled != null && _freshPoint(sampled, widget.clock())) {
+        _cubit.tryAppendTracePoint(sampled);
+      }
+      trace = currentTrace();
+      final latest = trace.isNotEmpty ? trace.last : null;
+      point = latest != null && _freshPoint(latest, widget.clock())
+          ? latest
+          : sampled;
+      if (point != null && !_freshPoint(point, widget.clock())) point = null;
+    }
+
+    trace = currentTrace();
+    if (point != null && !_freshPoint(point, widget.clock())) point = null;
+
+    if (_locationRequested && point == null) {
+      if (!mounted || !sameDraft()) return;
+      final sendWithoutGps = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Ubicación aún no disponible'),
+          content: const Text(
+            'Puede esperar una ubicación válida o enviar el reporte sin GPS.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Esperar ubicación'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Enviar sin GPS'),
+            ),
+          ],
+        ),
+      );
+      if (!sameDraft() || sendWithoutGps != true) return;
+      trace = [];
+      point = null;
+    } else {
+      if (!sameDraft()) return;
+    }
+    await _cubit.submit(
+      MailboxReport(
+        kind: _kind!,
+        type: _type,
+        text: _text.text,
+        osm: _osm,
+        plate: _plate.text,
+        trace: trace,
+        ts: trace.isEmpty ? _incident ?? point?.ts : null,
+        lat: point?.lat,
+        lon: point?.lon,
+        wantsReply: _reply,
+        name: _name.text,
+        phone: _phone.text,
+        email: _email.text,
+      ),
+    );
   }
 
   @override
@@ -493,6 +606,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                     setState(() {
                       _riding = riding;
                       _incidentPoint = null;
+                      _locationRequested = false;
                       _consent = false;
                       _permissionPending = false;
                     });
@@ -607,7 +721,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
               ),
             if (_riding == false || !_consent) ...[
               OutlinedButton(
-                onPressed: _permissionPending ? null : _captureIncidentPoint,
+                onPressed: _permissionPending
+                    ? null
+                    : () {
+                        _locationRequested = true;
+                        _captureIncidentPoint();
+                      },
                 child: Text(
                   _incidentPoint == null
                       ? 'Usar ubicación actual del incidente (opcional)'
@@ -616,7 +735,10 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
               ),
               if (_incidentPoint != null)
                 TextButton(
-                  onPressed: () => setState(() => _incidentPoint = null),
+                  onPressed: () => setState(() {
+                    _incidentPoint = null;
+                    _locationRequested = false;
+                  }),
                   child: const Text('Quitar ubicación'),
                 ),
             ],
@@ -634,10 +756,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                   setState(() => _consent = value ?? false);
                   if (_consent) {
                     _incidentPoint = null;
+                    _locationRequested = true;
                     _startTrace();
                   } else {
                     _permissionGeneration++;
                     _cubit.clearTrace();
+                    _locationRequested = false;
                     setState(() => _permissionPending = false);
                   }
                 },
@@ -681,28 +805,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
             ],
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _permissionPending
-                  ? null
-                  : () {
-                      if (!_form.currentState!.validate()) return;
-                      _cubit.submit(
-                        MailboxReport(
-                          kind: _kind!,
-                          type: _type,
-                          text: _text.text,
-                          osm: _osm,
-                          plate: _plate.text,
-                          trace: _consent ? _cubit.trace : [],
-                          ts: _incident ?? _incidentPoint?.ts,
-                          lat: _incidentPoint?.lat,
-                          lon: _incidentPoint?.lon,
-                          wantsReply: _reply,
-                          name: _name.text,
-                          phone: _phone.text,
-                          email: _email.text,
-                        ),
-                      );
-                    },
+              onPressed: _permissionPending ? null : _submitReport,
               child: const Text('Enviar reporte'),
             ),
           ],

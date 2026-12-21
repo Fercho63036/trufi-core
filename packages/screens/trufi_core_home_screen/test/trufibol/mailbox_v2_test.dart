@@ -68,6 +68,100 @@ class DeniedMailboxLocation extends LocationService {
   }
 }
 
+class TrackingMailboxLocation extends LocationService {
+  TrackingMailboxLocation(this.now);
+  final DateTime Function() now;
+  int freshRequests = 0;
+  @override
+  bool get isTracking => true;
+  @override
+  LocationResult? get currentLocation => LocationResult(
+    latitude: -17,
+    longitude: -66,
+    timestamp: now().subtract(const Duration(minutes: 1)),
+  );
+  @override
+  Future<LocationPermissionStatus> checkPermission() async =>
+      LocationPermissionStatus.granted;
+  @override
+  Future<LocationResult?> getCurrentLocation({
+    Object? accuracy,
+    Duration? timeout,
+  }) async {
+    freshRequests++;
+    return LocationResult(latitude: -17.1, longitude: -66.1, timestamp: now());
+  }
+}
+
+class MutableMailboxLocation extends LocationService {
+  MutableMailboxLocation(this.now);
+  final DateTime Function() now;
+  Future<LocationResult?> Function()? nextFix;
+  int requests = 0;
+
+  @override
+  Future<LocationPermissionStatus> checkPermission() async =>
+      LocationPermissionStatus.granted;
+
+  @override
+  Future<LocationResult?> getCurrentLocation({
+    Object? accuracy,
+    Duration? timeout,
+  }) async {
+    requests++;
+    if (nextFix != null) return nextFix!();
+    return LocationResult(
+      latitude: -17 - requests / 10,
+      longitude: -66,
+      timestamp: now(),
+    );
+  }
+}
+
+Future<void> prepareMailboxReport(
+  WidgetTester tester,
+  MailboxFake repo,
+  LocationService location,
+  DateTime Function() clock, {
+  required bool riding,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: MailboxV2Panel(
+          repository: repo,
+          routes: repo,
+          locationService: location,
+          clock: clock,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(riding ? 'Sí' : 'No / antes'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Categoría'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Reclamo').last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Tipo de reclamo'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Desvío').last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapMailboxButton(WidgetTester tester, String label) async {
+  await tester.scrollUntilVisible(
+    find.text(label),
+    100,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.ensureVisible(find.text(label));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label));
+  await tester.pump();
+}
+
 void main() {
   test(
     'consented capture every 20 seconds, revocation discards late samples and timer stops',
@@ -80,7 +174,7 @@ void main() {
         final cubit = MailboxV2Cubit(
           repository: repo,
           clock: clock,
-          sampleLocation: () async {
+          sampleLocation: (_) async {
             calls++;
             if (pending != null) return pending.future;
             return MailboxTracePoint(clock(), -17, -66);
@@ -117,7 +211,7 @@ void main() {
     final cubit = MailboxV2Cubit(
       repository: repo,
       clock: () => fixtureTime,
-      sampleLocation: () async => null,
+      sampleLocation: (_) async => null,
     );
     await cubit.load();
     final pending = Completer<MailboxReceipt>();
@@ -131,6 +225,369 @@ void main() {
     await cubit.submit(report);
     expect(repo.reports.length, 1);
     await cubit.close();
+  });
+  test('GPS failure keeps capture open for a later valid sample', () {
+    fakeAsync((async) {
+      final cubit = MailboxV2Cubit(
+        repository: MailboxFake(),
+        clock: () => fixtureTime.add(async.elapsed),
+        sampleLocation: (_) async {
+          if (async.elapsed == Duration.zero) throw StateError('no fix');
+          return MailboxTracePoint(fixtureTime.add(async.elapsed), -17, -66);
+        },
+      );
+      cubit.load();
+      async.flushMicrotasks();
+      cubit.startTrace();
+      async.flushMicrotasks();
+      expect(cubit.state.recording, true);
+      expect(cubit.trace, isEmpty);
+      async.elapse(const Duration(seconds: 20));
+      async.flushMicrotasks();
+      expect(cubit.trace.length, 1);
+      cubit.close();
+      async.flushMicrotasks();
+    });
+  });
+  test(
+    'renewed trace points obey session, spacing and capture window',
+    () async {
+      var now = fixtureTime;
+      final cubit = MailboxV2Cubit(
+        repository: MailboxFake(),
+        clock: () => now,
+        sampleLocation: (_) async => MailboxTracePoint(now, -17.1, -66),
+      );
+      await cubit.load();
+      await cubit.startTrace();
+      expect(cubit.trace.length, 1);
+
+      now = now.add(const Duration(seconds: 31));
+      expect(
+        cubit.tryAppendTracePoint(
+          MailboxTracePoint(
+            now.subtract(const Duration(seconds: 25)),
+            -17.2,
+            -66,
+          ),
+        ),
+        false,
+      );
+      expect(
+        cubit.tryAppendTracePoint(MailboxTracePoint(now, -17.3, -66)),
+        true,
+      );
+      expect(cubit.trace.length, 2);
+
+      now = fixtureTime.add(const Duration(minutes: 3));
+      expect(
+        cubit.tryAppendTracePoint(MailboxTracePoint(now, -17.4, -66)),
+        false,
+      );
+      cubit.clearTrace();
+      expect(
+        cubit.tryAppendTracePoint(MailboxTracePoint(now, -17.5, -66)),
+        false,
+      );
+      await cubit.close();
+    },
+  );
+  testWidgets(
+    'consented report uses a fresh fix when tracking has an old one',
+    (tester) async {
+      final repo = MailboxFake();
+      final location = TrackingMailboxLocation(() => fixtureTime);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MailboxV2Panel(
+              repository: repo,
+              routes: repo,
+              locationService: location,
+              clock: () => fixtureTime,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sí'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Categoría'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reclamo').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tipo de reclamo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Desvío').last);
+      await tester.pumpAndSettle();
+      final consent = find.text(
+        'Compartir mi ubicación para identificar el vehículo',
+      );
+      await tester.scrollUntilVisible(
+        consent,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(consent);
+      await tester.pumpAndSettle();
+      await tester.tap(consent);
+      await tester.pump();
+      expect(location.freshRequests, 1);
+      await tester.scrollUntilVisible(
+        find.text('Enviar reporte'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Enviar reporte'));
+      await tester.pumpAndSettle();
+      final report = repo.reports.single;
+      expect(report.trace.length, 1);
+      expect(report.lat, -17.1);
+      expect(report.lon, -66.1);
+      await tester.pumpWidget(const SizedBox());
+      location.dispose();
+    },
+  );
+  testWidgets('no valid fix requires explicit GPS-free confirmation', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final location = DeniedMailboxLocation();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MailboxV2Panel(
+            repository: repo,
+            routes: repo,
+            locationService: location,
+            clock: () => fixtureTime,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categoría'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reclamo').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tipo de reclamo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desvío').last);
+    await tester.pumpAndSettle();
+    final consent = find.text(
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    await tester.scrollUntilVisible(
+      consent,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(consent);
+    await tester.pumpAndSettle();
+    await tester.tap(consent);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Enviar reporte'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Enviar reporte'));
+    await tester.pumpAndSettle();
+    expect(repo.reports, isEmpty);
+    await tester.tap(find.text('Esperar ubicación'));
+    await tester.pumpAndSettle();
+    expect(repo.reports, isEmpty);
+    await tester.tap(find.text('Enviar reporte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enviar sin GPS'));
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.trace, isEmpty);
+    expect(repo.reports.single.lat, isNull);
+    expect(repo.reports.single.lon, isNull);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+  testWidgets('renewed vehicle position joins the consented trace', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    expect(location.requests, 1);
+    now = now.add(const Duration(seconds: 31));
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(location.requests, 2);
+    expect(repo.reports.single.lat, -17.2);
+    expect(repo.reports.single.lon, -66);
+    expect(repo.reports.single.trace.map((point) => point.lat), [-17.1, -17.2]);
+    expect(repo.reports.single.trace.last.ts, now);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('renewal after capture window sends location without trace', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(minutes: 3, seconds: 1));
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(location.requests, 2);
+    expect(repo.reports.single.lat, -17.2);
+    expect(repo.reports.single.trace, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('expired incident point is not silently replaced', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(
+      tester,
+      repo,
+      location,
+      () => now,
+      riding: false,
+    );
+    await tapMailboxButton(
+      tester,
+      'Usar ubicación actual del incidente (opcional)',
+    );
+    expect(location.requests, 1);
+    now = now.add(const Duration(seconds: 31));
+    await tapMailboxButton(tester, 'Enviar reporte');
+    expect(location.requests, 1);
+    expect(repo.reports, isEmpty);
+    expect(find.text('Esperar ubicación'), findsOneWidget);
+    await tester.tap(find.text('Enviar sin GPS'));
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.lat, isNull);
+    expect(repo.reports.single.lon, isNull);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('a manually selected point works without trace consent', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => fixtureTime);
+    await prepareMailboxReport(
+      tester,
+      repo,
+      location,
+      () => fixtureTime,
+      riding: true,
+    );
+    await tapMailboxButton(
+      tester,
+      'Usar ubicación actual del incidente (opcional)',
+    );
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.lat, -17.1);
+    expect(repo.reports.single.trace, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('expired trace and unavailable fix require GPS-free choice', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(minutes: 4));
+    location.nextFix = () async => null;
+    await tapMailboxButton(tester, 'Enviar reporte');
+    expect(location.requests, 2);
+    expect(repo.reports, isEmpty);
+    await tester.tap(find.text('Enviar sin GPS'));
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.trace, isEmpty);
+    expect(repo.reports.single.lat, isNull);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('revoking consent discards a pending location refresh', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(seconds: 31));
+    final pending = Completer<LocationResult?>();
+    location.nextFix = () => pending.future;
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    pending.complete(
+      LocationResult(latitude: -17.3, longitude: -66, timestamp: now),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.reports, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+  testWidgets('leaving the app discards a pending location refresh', (
+    tester,
+  ) async {
+    var now = fixtureTime;
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => now);
+    await prepareMailboxReport(tester, repo, location, () => now, riding: true);
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    now = now.add(const Duration(seconds: 31));
+    final pending = Completer<LocationResult?>();
+    location.nextFix = () => pending.future;
+    await tapMailboxButton(tester, 'Enviar reporte');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    pending.complete(
+      LocationResult(latitude: -17.3, longitude: -66, timestamp: now),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.reports, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
   });
   testWidgets(
     'HomeScreen opens mailbox, sends report without location or contact, checks ticket',

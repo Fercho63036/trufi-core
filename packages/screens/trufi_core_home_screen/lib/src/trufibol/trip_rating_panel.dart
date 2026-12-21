@@ -40,7 +40,7 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
     _cubit = MailboxV2Cubit(
       repository: widget.repository,
       clock: widget.clock,
-      sampleLocation: () async => null,
+      sampleLocation: (_) async => null,
     );
     if (!_pending.uncertain) _cubit.load();
   }

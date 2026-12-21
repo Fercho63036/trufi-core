@@ -154,6 +154,77 @@ void main() {
     }
     expect(requests.length, 1);
   });
+  test(
+    'POST body includes consented coordinates and ISO trace timestamps',
+    () async {
+      final point = MailboxTracePoint(
+        now.subtract(const Duration(seconds: 20)),
+        -17.1,
+        -66.1,
+      );
+      await repo.submitMailbox(
+        MailboxReport(
+          kind: 'reclamo',
+          type: 'desvio',
+          lat: point.lat,
+          lon: point.lon,
+          trace: [point],
+        ),
+      );
+      final body = jsonDecode(requests.last.body) as Map<String, dynamic>;
+      expect(body['lat'], -17.1);
+      expect(body['lon'], -66.1);
+      expect(body['trace'], [
+        {'ts': point.ts.toUtc().toIso8601String(), 'lat': -17.1, 'lon': -66.1},
+      ]);
+      expect(body.containsKey('ts'), false);
+      await repo.submitMailbox(
+        MailboxReport(
+          kind: 'reclamo',
+          type: 'desvio',
+          ts: point.ts,
+          lat: point.lat,
+          lon: point.lon,
+        ),
+      );
+      final pointBody = jsonDecode(requests.last.body) as Map<String, dynamic>;
+      expect(pointBody['lat'], -17.1);
+      expect(pointBody['lon'], -66.1);
+      expect(pointBody['ts'], point.ts.toUtc().toIso8601String());
+      expect(pointBody.containsKey('trace'), false);
+      final posts = requests
+          .where((request) => request.method == 'POST')
+          .length;
+      await expectLater(
+        repo.submitMailbox(
+          MailboxReport(
+            kind: 'reclamo',
+            type: 'desvio',
+            trace: [point],
+            lat: 91,
+            lon: -66.1,
+          ),
+        ),
+        throwsA(errorKind(TrufiBolErrorKind.invalidRequest)),
+      );
+      await expectLater(
+        repo.submitMailbox(
+          MailboxReport(
+            kind: 'reclamo',
+            type: 'desvio',
+            trace: List.filled(41, point),
+            lat: point.lat,
+            lon: point.lon,
+          ),
+        ),
+        throwsA(errorKind(TrufiBolErrorKind.invalidRequest)),
+      );
+      expect(
+        requests.where((request) => request.method == 'POST').length,
+        posts,
+      );
+    },
+  );
   test('hourly device limit and Retry-After', () async {
     final report = MailboxReport(kind: 'reclamo', type: 'desvio');
     for (var i = 0; i < 10; i++) {

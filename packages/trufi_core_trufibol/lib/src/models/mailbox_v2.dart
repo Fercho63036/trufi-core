@@ -127,10 +127,11 @@ class MailboxReport {
         trace.any(
           (p) => !p.valid || !validTime(p.ts, const Duration(minutes: 3)),
         ) ||
+        (lat == null) != (lon == null) ||
+        (lat != null && !MailboxTracePoint(now, lat!, lon!).valid) ||
         (trace.isEmpty &&
-            ((lat == null) != (lon == null) ||
-                (lat != null && !MailboxTracePoint(now, lat!, lon!).valid) ||
-                (ts != null && !validTime(ts!, const Duration(days: 7)))))) {
+            ts != null &&
+            !validTime(ts!, const Duration(days: 7)))) {
       throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
     }
     for (var i = 1; i < trace.length; i++) {
@@ -146,8 +147,8 @@ class MailboxReport {
       if (text != null && text!.trim().isNotEmpty) 'text': text!.trim(),
       if (trace.isNotEmpty) 'trace': trace.map((p) => p.toJson()).toList(),
       if (trace.isEmpty && ts != null) 'ts': ts!.toUtc().toIso8601String(),
-      if (trace.isEmpty && lat != null) 'lat': lat!,
-      if (trace.isEmpty && lon != null) 'lon': lon!,
+      'lat': ?lat,
+      'lon': ?lon,
       'osm': ?osm,
       if (plate != null && plate!.trim().isNotEmpty) 'plate': plate!.trim(),
       'wants_reply': wantsReply,

@@ -30,7 +30,8 @@ class MailboxV2Cubit extends Cubit<MailboxV2State> {
   }) : super(const MailboxV2State());
   final TrufiBolMailboxRepository repository;
   final TrufiBolClock clock;
-  final Future<MailboxTracePoint?> Function() sampleLocation;
+  final Future<MailboxTracePoint?> Function(DateTime recordingStart)
+  sampleLocation;
   final List<MailboxTracePoint> _trace = [];
   Timer? _timer;
   int _traceGeneration = 0;
@@ -89,21 +90,11 @@ class MailboxV2Cubit extends Cubit<MailboxV2State> {
     }
     _sampling = true;
     try {
-      final point = await sampleLocation();
+      final point = await sampleLocation(_recordingStart!);
       if (isClosed || generation != _traceGeneration || !state.recording) {
         return;
       }
-      final now = clock();
-      if (point != null &&
-          point.valid &&
-          !point.ts.isBefore(_recordingStart!) &&
-          !point.ts.isAfter(now) &&
-          now.difference(point.ts) <= const Duration(seconds: 30) &&
-          (_trace.isEmpty ||
-              point.ts.difference(_trace.last.ts) >=
-                  const Duration(seconds: 15))) {
-        _trace.add(point);
-      }
+      if (point != null) tryAppendTracePoint(point);
       emit(
         MailboxV2State(
           types: state.types,
@@ -112,10 +103,43 @@ class MailboxV2Cubit extends Cubit<MailboxV2State> {
         ),
       );
     } catch (_) {
-      if (!isClosed && generation == _traceGeneration) stopTrace();
+      // A temporary GPS failure must not end the consented capture window.
+      if (!isClosed && generation == _traceGeneration && state.recording) {
+        emit(
+          MailboxV2State(
+            types: state.types,
+            recording: true,
+            samples: trace.length,
+          ),
+        );
+      }
     } finally {
       _sampling = false;
     }
+  }
+
+  /// Adds a renewed fix only while the consented capture session is active.
+  bool tryAppendTracePoint(MailboxTracePoint point) {
+    final start = _recordingStart;
+    if (isClosed || !state.recording || start == null) return false;
+    final now = clock();
+    if (now.isBefore(start) ||
+        now.difference(start) >= const Duration(minutes: 3) ||
+        !point.valid ||
+        point.ts.isBefore(start) ||
+        point.ts.isAfter(now) ||
+        now.difference(point.ts) > const Duration(seconds: 30)) {
+      return false;
+    }
+    // The getter removes points that have aged out of the retained trace.
+    if (trace.length >= 40 ||
+        (_trace.isNotEmpty &&
+            point.ts.difference(_trace.last.ts) <
+                const Duration(seconds: 15))) {
+      return false;
+    }
+    _trace.add(point);
+    return true;
   }
 
   void stopTrace() {
