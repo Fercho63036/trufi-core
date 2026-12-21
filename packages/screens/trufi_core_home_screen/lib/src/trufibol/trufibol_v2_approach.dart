@@ -6,6 +6,29 @@ import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import 'departure_v2_cubit.dart';
 import 'trufibol_route_approach.dart';
 
+bool _validBoard(double lat, double lon) =>
+    lat.isFinite && lon.isFinite && lat.abs() < 85 && lon.abs() <= 180;
+
+List<int> _candidateEdges(List<double> distances, List<double> fractions) {
+  final candidates = <int>[];
+  for (var i = 0; i < distances.length; i++) {
+    final d = distances[i];
+    if (d > 15 ||
+        (i > 0 && d > distances[i - 1] + .000001) ||
+        (i + 1 < distances.length && d > distances[i + 1] + .000001)) {
+      continue;
+    }
+    if (candidates.isNotEmpty &&
+        candidates.last == i - 1 &&
+        fractions[i - 1] == 1 &&
+        fractions[i] == 0) {
+      continue;
+    }
+    candidates.add(i);
+  }
+  return candidates;
+}
+
 /// Restrict the already validated approach to a unique projection of V2 board.
 /// No off-route connector or excluded geometry is introduced.
 TrufiBolRouteApproach? buildTrufiBolV2Approach(
@@ -16,12 +39,7 @@ TrufiBolRouteApproach? buildTrufiBolV2Approach(
   final approach = clipTrufiBolApproach(geometry, selection.context.leg);
   if (approach == null) return null;
   final board = selection.board;
-  if (!board.lat.isFinite ||
-      !board.lon.isFinite ||
-      board.lat.abs() >= 85 ||
-      board.lon.abs() > 180) {
-    return null;
-  }
+  if (!_validBoard(board.lat, board.lon)) return null;
   final scale = math.cos(board.lat * math.pi / 180) * 111195;
   math.Point<double> xy(LatLng p) => math.Point(
     (p.longitude - board.lon) * scale,
@@ -44,20 +62,8 @@ TrufiBolRouteApproach? buildTrufiBolV2Approach(
       );
       fractions.add(t);
     }
-    for (var i = 0; i < distances.length; i++) {
+    for (final i in _candidateEdges(distances, fractions)) {
       final d = distances[i];
-      if (d > 15 ||
-          (i > 0 && d > distances[i - 1] + .000001) ||
-          (i + 1 < distances.length && d > distances[i + 1] + .000001)) {
-        continue;
-      }
-      if (candidates.isNotEmpty &&
-          candidates.last.$1 == s &&
-          candidates.last.$2 == i - 1 &&
-          fractions[i - 1] == 1 &&
-          fractions[i] == 0) {
-        continue;
-      }
       candidates.add((s, i, fractions[i], d));
     }
   }
@@ -118,12 +124,7 @@ TrufiBolV2RouteDisplay? buildTrufiBolV2RouteDisplay(
   final start = starts.single;
   final end = start + planned.length - 1;
   final board = selection.board;
-  if (!board.lat.isFinite ||
-      !board.lon.isFinite ||
-      board.lat.abs() >= 85 ||
-      board.lon.abs() > 180) {
-    return null;
-  }
+  if (!_validBoard(board.lat, board.lon)) return null;
   final scale = math.cos(board.lat * math.pi / 180) * 111195;
   final distances = <double>[];
   final fractions = <double>[];
@@ -142,22 +143,7 @@ TrufiBolV2RouteDisplay? buildTrufiBolV2RouteDisplay(
       math.sqrt(math.pow(ax + t * dx, 2) + math.pow(ay + t * dy, 2)),
     );
   }
-  final candidates = <int>[];
-  for (var i = 0; i < distances.length; i++) {
-    final d = distances[i];
-    if (d > 15 ||
-        (i > 0 && d > distances[i - 1] + .000001) ||
-        (i + 1 < distances.length && d > distances[i + 1] + .000001)) {
-      continue;
-    }
-    if (candidates.isNotEmpty &&
-        candidates.last == i - 1 &&
-        fractions[i - 1] == 1 &&
-        fractions[i] == 0) {
-      continue;
-    }
-    candidates.add(i);
-  }
+  final candidates = _candidateEdges(distances, fractions);
   if (candidates.length != 1) return null;
   final edge = candidates.single;
   final t = fractions[edge];
