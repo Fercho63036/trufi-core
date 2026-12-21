@@ -82,7 +82,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.departuresV2,
       params: params,
-      ttl: client.config.cachePolicy.departures,
       refresh: refresh,
       parse: (json) {
         final response = DepartureV2Response.fromJson(json);
@@ -127,7 +126,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.departures,
       params: params,
-      ttl: client.config.cachePolicy.departures,
       refresh: refresh,
       parse: DepartureResponse.fromJson,
     );
@@ -143,7 +141,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.vehiclesGeoJson,
       params: {'osm': '$osm'},
-      ttl: client.config.cachePolicy.vehicles,
       refresh: refresh,
       parse: TrufiBolGpsSnapshot.fromJson,
     );
@@ -159,7 +156,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.routesGeoJson,
       params: {'osm': '$osm'},
-      ttl: client.config.cachePolicy.routeGeometries,
       refresh: refresh,
       parse: TrufiBolRouteGeometries.fromJson,
     );
@@ -182,7 +178,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.noticesV2,
       params: {'lat': _coordinate(lat), 'lon': _coordinate(lon)},
-      ttl: const Duration(seconds: 60),
       refresh: false,
       parse: NoticesV2Response.fromJson,
     );
@@ -217,7 +212,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.notices,
       params: params,
-      ttl: client.config.cachePolicy.notices,
       refresh: refresh,
       parse: NoticesResponse.fromJson,
     );
@@ -229,7 +223,6 @@ class TrufiBolRepositoryImpl
     return _privateRead(
       endpoint: TrufiBolEndpoint.mailboxTypes,
       params: {},
-      ttl: const Duration(hours: 1),
       refresh: false,
       parse: MailboxTypes.fromJson,
     );
@@ -279,7 +272,6 @@ class TrufiBolRepositoryImpl
   Future<DataSnapshot<T>> _privateRead<T>({
     required TrufiBolEndpoint endpoint,
     required Map<String, String> params,
-    required Duration ttl,
     required bool refresh,
     required T Function(Map<String, dynamic>) parse,
     Duration Function(T data)? ttlFor,
@@ -291,20 +283,10 @@ class TrufiBolRepositoryImpl
       _credential = credential;
     }
     final key = jsonEncode([credential, endpoint.path, params]);
-    final cache = switch (endpoint) {
-      TrufiBolEndpoint.departures ||
-      TrufiBolEndpoint.departuresV2 => _departuresCache,
-      TrufiBolEndpoint.notices || TrufiBolEndpoint.noticesV2 => _noticesCache,
-      TrufiBolEndpoint.vehiclesGeoJson => _vehiclesCache,
-      TrufiBolEndpoint.routesGeoJson => _routeGeometriesCache,
-      TrufiBolEndpoint.mailboxTypes => _mailboxCache,
-      TrufiBolEndpoint.mailboxSubmit || TrufiBolEndpoint.mailboxTicket =>
-        throw StateError('Mailbox operation is separate'),
-      TrufiBolEndpoint.routes => throw StateError('Public catalog is separate'),
-    };
-    return cache.read<T>(
+    final policy = _privateReadPolicy(endpoint);
+    return policy.cache.read<T>(
       key: key,
-      ttl: ttl,
+      ttl: policy.ttl,
       ttlFor: ttlFor,
       refresh: refresh,
       fetch: () async {
@@ -313,6 +295,38 @@ class TrufiBolRepositoryImpl
       },
     );
   }
+
+  ({ResourceCache cache, Duration ttl}) _privateReadPolicy(
+    TrufiBolEndpoint endpoint,
+  ) => switch (endpoint) {
+    TrufiBolEndpoint.departures || TrufiBolEndpoint.departuresV2 => (
+      cache: _departuresCache,
+      ttl: client.config.cachePolicy.departures,
+    ),
+    TrufiBolEndpoint.notices => (
+      cache: _noticesCache,
+      ttl: client.config.cachePolicy.notices,
+    ),
+    TrufiBolEndpoint.noticesV2 => (
+      cache: _noticesCache,
+      ttl: const Duration(seconds: 60),
+    ),
+    TrufiBolEndpoint.vehiclesGeoJson => (
+      cache: _vehiclesCache,
+      ttl: client.config.cachePolicy.vehicles,
+    ),
+    TrufiBolEndpoint.routesGeoJson => (
+      cache: _routeGeometriesCache,
+      ttl: client.config.cachePolicy.routeGeometries,
+    ),
+    TrufiBolEndpoint.mailboxTypes => (
+      cache: _mailboxCache,
+      ttl: const Duration(hours: 1),
+    ),
+    TrufiBolEndpoint.mailboxSubmit || TrufiBolEndpoint.mailboxTicket =>
+      throw StateError('Mailbox operation is separate'),
+    TrufiBolEndpoint.routes => throw StateError('Public catalog is separate'),
+  };
 
   @override
   void resetAuthorization() {
