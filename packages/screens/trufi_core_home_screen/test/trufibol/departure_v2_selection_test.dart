@@ -93,6 +93,7 @@ class _Rig {
   );
   DateTime now = fixtureTime;
   List<TrufiLayer> layers = const [];
+  final layerEvents = <String>[];
   bool closed = false;
   TrufiBolV2RouteDisplay? display;
 
@@ -114,8 +115,14 @@ class _Rig {
             ),
             locationService: location,
             itineraryDeparturesV2: cubit,
-            onLayersChanged: (value) => layers = value,
-            onV2RouteDisplayChanged: (_, value) => display = value,
+            onLayersChanged: (value) {
+              layers = value;
+              layerEvents.add('layers');
+            },
+            onV2RouteDisplayChanged: (selection, value) {
+              display = value;
+              layerEvents.add('route:${selection != null}:${value != null}');
+            },
             onPassengerLocation: (_) {},
             onFocus: (_) {},
             onClose: () => closed = true,
@@ -135,6 +142,83 @@ class _Rig {
 }
 
 void main() {
+  testWidgets('V2 refresh keeps tracking while the boarding point moves', (
+    tester,
+  ) async {
+    final rig = _Rig(identityResolver(withPrefix: true));
+    rig.repository.onGps = (_) async => gpsSnapshot(rig.now, []);
+    await rig.select(itinerary());
+    await rig.showPanel(tester, gpsEnabled: true);
+    await tester.tap(find.text('Wait for this vehicle').first);
+    await tester.pumpAndSettle();
+    final tracking = tester
+        .widget<DepartureV2SelectedVehiclePanel>(
+          find.byType(DepartureV2SelectedVehiclePanel),
+        )
+        .tracking;
+    expect(tracking, isNotNull);
+    final gpsCalls = rig.repository.gpsCalls;
+
+    const nextBoard = DepartureV2Point(lat: -17.39, lon: -66.15);
+    rig.repository.board = nextBoard;
+    await rig.cubit.refresh();
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DepartureV2SelectedVehiclePanel>(
+            find.byType(DepartureV2SelectedVehiclePanel),
+          )
+          .tracking,
+      same(tracking),
+    );
+    expect(rig.repository.gpsCalls, gpsCalls);
+    expect(rig.cubit.state.selectedVehicle!.board, nextBoard);
+    expect(rig.display!.main.first, const LatLng(-17.39, -66.15));
+    expect(
+      rig.layers
+          .firstWhere((layer) => layer.id == 'trufibol-boarding')
+          .markers
+          .single
+          .position,
+      const LatLng(-17.39, -66.15),
+    );
+    await rig.dispose(tester);
+  });
+
+  testWidgets('V2 route callback precedes layers on select and clear', (
+    tester,
+  ) async {
+    final rig = _Rig(identityResolver(withPrefix: true));
+    await rig.select(itinerary());
+    await rig.showPanel(tester);
+    rig.layerEvents.clear();
+
+    await tester.tap(find.text('Wait for this vehicle').first);
+    await tester.pumpAndSettle();
+    expect(rig.layerEvents, isNotEmpty);
+    expect(rig.layerEvents.length.isEven, isTrue);
+    for (var i = 0; i < rig.layerEvents.length; i += 2) {
+      expect(rig.layerEvents[i], startsWith('route:'));
+      expect(rig.layerEvents[i + 1], 'layers');
+    }
+    expect(rig.layerEvents.last, 'layers');
+    expect(rig.layerEvents[rig.layerEvents.length - 2], 'route:true:true');
+
+    rig.layerEvents.clear();
+    rig.cubit.clearVehicleSelection();
+    await tester.pumpAndSettle();
+    expect(rig.layerEvents, isNotEmpty);
+    expect(rig.layerEvents.length.isEven, isTrue);
+    for (var i = 0; i < rig.layerEvents.length; i += 2) {
+      expect(rig.layerEvents[i], startsWith('route:'));
+      expect(rig.layerEvents[i + 1], 'layers');
+    }
+    expect(rig.layerEvents[rig.layerEvents.length - 2], 'route:false:false');
+    expect(rig.layers, isEmpty);
+    await rig.dispose(tester);
+  });
+
   for (final entry in <String, DepartureV2Point>{
     'before': _board,
     'coincident': const DepartureV2Point(lat: -17.39, lon: -66.15),

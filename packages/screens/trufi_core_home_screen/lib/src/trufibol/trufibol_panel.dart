@@ -19,12 +19,14 @@ import 'nearby_departures_cubit.dart';
 import 'nearby_departures_panel.dart';
 import 'notices_v2_cubit.dart';
 import 'notices_v2_panel.dart';
+import 'trufibol_notice_location_decisions.dart';
 import 'trufibol_layers.dart';
 import 'trufibol_geometry.dart';
 import 'trufibol_route_approach.dart';
 import 'trufibol_approach_progress.dart';
 import 'trufibol_v2_approach.dart';
 import 'trufibol_polling_cubit.dart';
+import 'trufibol_selection_decisions.dart';
 import 'vehicle_tracking_cubit.dart';
 import 'vehicle_tracking_panel.dart';
 
@@ -207,22 +209,18 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     return request;
   }
 
-  bool _validNoticeFix(LocationResult? fix) {
-    final timestamp = fix?.timestamp;
-    final now = widget.config.clock();
-    return fix != null &&
-        timestamp != null &&
-        !timestamp.isAfter(now) &&
-        now.difference(timestamp) < _noticeFixLifetime &&
-        validTrufiBolCoordinates(fix.latitude, fix.longitude);
-  }
+  bool _validNoticeFix(LocationResult? fix) =>
+      validTrufiBolNoticeFix(fix, widget.config.clock, _noticeFixLifetime);
 
   LocationResult? _latestNoticeFix(LocationService service) {
     final current = service.currentLocation;
     final renewed = _noticeRenewedFix;
-    if (!_validNoticeFix(current)) return renewed;
-    if (!_validNoticeFix(renewed)) return current;
-    return renewed!.timestamp!.isAfter(current!.timestamp!) ? renewed : current;
+    return latestTrufiBolNoticeFix(
+      current,
+      renewed,
+      widget.config.clock,
+      _noticeFixLifetime,
+    );
   }
 
   Future<void> _checkNoticesPermission() async {
@@ -314,17 +312,9 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
     final same =
         selected != null &&
         previous != null &&
-        identical(selected.context.itinerary, previous.context.itinerary) &&
-        selected.osm == previous.osm &&
-        normalizeTrufiBolPlate(selected.vehicle.plate) ==
-            normalizeTrufiBolPlate(previous.vehicle.plate);
+        sameTrufiBolV2TrackedVehicle(selected, previous);
     if (same) {
-      if (selected.board.lat != previous.board.lat ||
-          selected.board.lon != previous.board.lon ||
-          !identical(
-            selected.context.identity.geometry,
-            previous.context.identity.geometry,
-          )) {
+      if (trufiBolV2ApproachNeedsRefresh(selected, previous)) {
         _prepareV2Approach(selected);
       }
       _trackedV2 = selected;
@@ -492,11 +482,13 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       } catch (_) {
         // A missing GTFS approach may still use validated route context.
       }
-      if (!mounted ||
-          generation != _geometryGeneration ||
-          !identical(_tracking?.selection, selection) ||
-          !identical(itinerary?.itinerary, planned) ||
-          itinerary?.legIndex != index) {
+      if (!_geometrySessionIsCurrent(
+        generation,
+        selection,
+        itinerary,
+        planned,
+        index,
+      )) {
         return;
       }
       String? gtfsRejection;
@@ -582,11 +574,13 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
             });
             if (approach != null &&
                 gtfsApproach == null &&
-                mounted &&
-                generation == _geometryGeneration &&
-                identical(_tracking?.selection, selection) &&
-                identical(itinerary?.itinerary, planned) &&
-                itinerary?.legIndex == index) {
+                _geometrySessionIsCurrent(
+                  generation,
+                  selection,
+                  itinerary,
+                  planned,
+                  index,
+                )) {
               _approach = approach;
             }
           } else {
@@ -609,11 +603,13 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
           });
         }
       }
-      if (!mounted ||
-          generation != _geometryGeneration ||
-          !identical(_tracking?.selection, selection) ||
-          !identical(itinerary?.itinerary, planned) ||
-          itinerary?.legIndex != index) {
+      if (!_geometrySessionIsCurrent(
+        generation,
+        selection,
+        itinerary,
+        planned,
+        index,
+      )) {
         return;
       }
       if (_approach != null) {
@@ -632,6 +628,19 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
       // An optional host resolver cannot break the waiting session.
     }
   }
+
+  bool _geometrySessionIsCurrent(
+    int generation,
+    TrufiBolVehicleSelection selection,
+    ItineraryDeparturesCubit? itinerary,
+    Object? planned,
+    int? index,
+  ) =>
+      mounted &&
+      generation == _geometryGeneration &&
+      identical(_tracking?.selection, selection) &&
+      identical(itinerary?.itinerary, planned) &&
+      itinerary?.legIndex == index;
 
   Future<void> _locate() async {
     if (_locating || !_visible || _authorizationRequired) return;
@@ -741,57 +750,58 @@ class _TrufiBolPanelState extends State<TrufiBolPanel>
         _visible ? selectedV2 : null,
         _visible && selectedV2 != null ? _v2RouteDisplay : null,
       );
-      widget.onLayersChanged(
-        _visible
-            ? selectedV2 != null
-                  ? buildTrufiBolV2SelectionLayers(
-                      context: context,
-                      selection: selectedV2,
-                      gpsPosition: (_tracking?.gpsUnavailable ?? true)
-                          ? null
-                          : _tracking?.gpsPosition,
-                      approach: _approachProgress?.display(
-                        (_tracking?.gpsUnavailable ?? true)
-                            ? null
-                            : _tracking?.gpsPosition,
-                        now: widget.config.clock(),
-                      ),
-                    )
-                  : buildTrufiBolLayers(
-                      context: context,
-                      showBoardingMarkers: widget.itineraryDepartures == null,
-                      lines: _showNotices
-                          ? const []
-                          : (widget.itineraryDepartures?.state.snapshot ??
-                                        _nearby.state.snapshot)
-                                    ?.data
-                                    .lines ??
-                                const [],
-                      selection: _showNotices || _trackedV2 != null
-                          ? null
-                          : _tracking?.selection,
-                      approach: _showNotices
-                          ? null
-                          : (_approachProgress?.display(
-                                  (_tracking?.gpsUnavailable ?? true)
-                                      ? null
-                                      : _tracking?.gpsPosition,
-                                  now: widget.config.clock(),
-                                ) ??
-                                (_approachProgress == null ? _approach : null)),
-                      gpsPosition:
-                          _showNotices || (_tracking?.gpsUnavailable ?? true)
-                          ? null
-                          : _tracking?.gpsPosition,
-                      noticesV2: _showNotices
-                          ? _notices.state.snapshot?.data.notices ?? const []
-                          : const [],
-                    )
-            : const [],
-      );
+      widget.onLayersChanged(_layersForCurrentSession(selectedV2));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
+
+  List<TrufiLayer> _layersForCurrentSession(
+    DepartureV2VehicleSelection? selectedV2,
+  ) => _visible
+      ? selectedV2 != null
+            ? buildTrufiBolV2SelectionLayers(
+                context: context,
+                selection: selectedV2,
+                gpsPosition: (_tracking?.gpsUnavailable ?? true)
+                    ? null
+                    : _tracking?.gpsPosition,
+                approach: _approachProgress?.display(
+                  (_tracking?.gpsUnavailable ?? true)
+                      ? null
+                      : _tracking?.gpsPosition,
+                  now: widget.config.clock(),
+                ),
+              )
+            : buildTrufiBolLayers(
+                context: context,
+                showBoardingMarkers: widget.itineraryDepartures == null,
+                lines: _showNotices
+                    ? const []
+                    : (widget.itineraryDepartures?.state.snapshot ??
+                                  _nearby.state.snapshot)
+                              ?.data
+                              .lines ??
+                          const [],
+                selection: _showNotices || _trackedV2 != null
+                    ? null
+                    : _tracking?.selection,
+                approach: _showNotices
+                    ? null
+                    : (_approachProgress?.display(
+                            (_tracking?.gpsUnavailable ?? true)
+                                ? null
+                                : _tracking?.gpsPosition,
+                            now: widget.config.clock(),
+                          ) ??
+                          (_approachProgress == null ? _approach : null)),
+                gpsPosition: _showNotices || (_tracking?.gpsUnavailable ?? true)
+                    ? null
+                    : _tracking?.gpsPosition,
+                noticesV2: _showNotices
+                    ? _notices.state.snapshot?.data.notices ?? const []
+                    : const [],
+              )
+      : const [];
 
   @override
   void dispose() {
