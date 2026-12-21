@@ -90,11 +90,120 @@ class TrufiBolApiClient {
     String? ticket,
   }) async {
     _checkOpen();
-    final mailbox = const {
-      TrufiBolEndpoint.mailboxTypes,
-      TrufiBolEndpoint.mailboxSubmit,
-      TrufiBolEndpoint.mailboxTicket,
-    }.contains(endpoint);
+    final normalized = _validateAndNormalize(
+      endpoint,
+      parameters,
+      body: body,
+      ticket: ticket,
+    );
+    final uri = _buildUri(endpoint, normalized, ticket);
+    final mailbox = _isMailbox(endpoint);
+    final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
+    final private = endpoint != TrufiBolEndpoint.routes;
+    final credential = private ? apiKey ?? await resolveAuthorization() : null;
+    if (private &&
+        (credential!.length != 43 || !_consumerKey.hasMatch(credential))) {
+      throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
+    }
+    final scope = jsonEncode([
+      config.baseUri.toString(),
+      credential,
+      mailbox ? endpoint.name : endpoint.path,
+    ]);
+    final guardParams = _guardParameters(endpoint, normalized);
+    final sortedKeys = guardParams.keys.toList()..sort();
+    final v2 =
+        endpoint == TrufiBolEndpoint.departuresV2 ||
+        endpoint == TrufiBolEndpoint.noticesV2;
+    final deviceId = (v2 || mailbox) && config.deviceIdProvider != null
+        ? await _resolveDeviceId()
+        : null;
+    final query = v2
+        ? jsonEncode([config.baseUri.toString(), 'v2-device', deviceId])
+        : mailbox
+        ? jsonEncode([scope, deviceId])
+        : jsonEncode([
+            scope,
+            {for (final k in sortedKeys) k: guardParams[k]},
+          ]);
+    return coordinator.run((slot) async {
+      _checkOpen();
+      coordinator.checkAndRecord(
+        query: query,
+        endpointScope: scope,
+        credential: credential,
+        secondaryQuery: endpoint == TrufiBolEndpoint.noticesV2
+            ? jsonEncode([config.baseUri.toString(), 'v2-notices', deviceId])
+            : null,
+        secondaryInterval: endpoint == TrufiBolEndpoint.noticesV2
+            ? const Duration(seconds: 60)
+            : null,
+        mailboxSubmissionScope: posting
+            ? jsonEncode([config.baseUri.toString(), deviceId])
+            : null,
+        mailboxSubmissionLimit: deviceId == null ? 30 : 10,
+        minimumInterval: _minimumInterval(endpoint),
+      );
+      final abort = Completer<void>();
+      _aborts.add(abort);
+      final request = _buildRequest(
+        endpoint,
+        uri,
+        credential,
+        deviceId,
+        body,
+        abort,
+      );
+      try {
+        final pending = _http.send(request).then(http.Response.fromStream);
+        slot.holdUntil(pending);
+        final response = await pending.timeout(
+          config.timeout,
+          onTimeout: () {
+            if (!abort.isCompleted) abort.complete();
+            throw TimeoutException('TrufiBol request timeout');
+          },
+        );
+        _checkOpen();
+        return _readResponse(
+          response,
+          endpoint: endpoint,
+          posting: posting,
+          mailbox: mailbox,
+          credential: credential,
+          scope: scope,
+          query: query,
+        );
+      } on TrufiBolException {
+        rethrow;
+      } on TimeoutException {
+        throw TrufiBolException(
+          TrufiBolErrorKind.timeout,
+          retryAt: coordinator.fail(scope, TrufiBolErrorKind.timeout),
+        );
+      } on FormatException {
+        throw const TrufiBolException(TrufiBolErrorKind.invalidResponse);
+      } catch (_) {
+        if (_disposed) {
+          throw const TrufiBolException(TrufiBolErrorKind.disposed);
+        }
+        throw TrufiBolException(
+          TrufiBolErrorKind.network,
+          retryAt: coordinator.fail(scope, TrufiBolErrorKind.network),
+        );
+      } finally {
+        _aborts.remove(abort);
+      }
+    });
+  }
+
+  Map<String, String> _validateAndNormalize(
+    TrufiBolEndpoint endpoint,
+    Map<String, String> parameters, {
+    Map<String, Object>? body,
+    String? ticket,
+  }) {
+    final mailbox = _isMailbox(endpoint);
     final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
     if (mailbox &&
         (parameters.isNotEmpty ||
@@ -167,6 +276,14 @@ class TrufiBolApiClient {
       }
       normalized['radius'] = '${radius.clamp(50, 1000)}';
     }
+    return normalized;
+  }
+
+  Uri _buildUri(
+    TrufiBolEndpoint endpoint,
+    Map<String, String> normalized,
+    String? ticket,
+  ) {
     final basePath = config.baseUri.path.replaceFirst(RegExp(r'/$'), '');
     final uri = config.baseUri.replace(
       path: '$basePath/${endpoint.path}${ticket == null ? '' : '/$ticket'}',
@@ -176,17 +293,13 @@ class TrufiBolApiClient {
         _credentialInUrl.hasMatch(Uri.decodeComponent(uri.toString()))) {
       throw const TrufiBolException(TrufiBolErrorKind.invalidRequest);
     }
-    final private = endpoint != TrufiBolEndpoint.routes;
-    final credential = private ? apiKey ?? await resolveAuthorization() : null;
-    if (private &&
-        (credential!.length != 43 || !_consumerKey.hasMatch(credential))) {
-      throw const TrufiBolException(TrufiBolErrorKind.unauthorized);
-    }
-    final scope = jsonEncode([
-      config.baseUri.toString(),
-      credential,
-      mailbox ? endpoint.name : endpoint.path,
-    ]);
+    return uri;
+  }
+
+  Map<String, String> _guardParameters(
+    TrufiBolEndpoint endpoint,
+    Map<String, String> normalized,
+  ) {
     final guardParams = Map<String, String>.from(normalized);
     if (endpoint == TrufiBolEndpoint.departures) {
       for (final key in ['lat', 'lon']) {
@@ -198,152 +311,118 @@ class TrufiBolApiClient {
       }
       if (guardParams.containsKey('osm')) guardParams.remove('line_id');
     }
-    final sortedKeys = guardParams.keys.toList()..sort();
-    final deviceId = (v2 || mailbox) && config.deviceIdProvider != null
-        ? await _resolveDeviceId()
-        : null;
-    final query = v2
-        ? jsonEncode([config.baseUri.toString(), 'v2-device', deviceId])
-        : mailbox
-        ? jsonEncode([scope, deviceId])
-        : jsonEncode([
-            scope,
-            {for (final k in sortedKeys) k: guardParams[k]},
-          ]);
-    return coordinator.run((slot) async {
-      _checkOpen();
-      coordinator.checkAndRecord(
-        query: query,
-        endpointScope: scope,
-        credential: credential,
-        secondaryQuery: endpoint == TrufiBolEndpoint.noticesV2
-            ? jsonEncode([config.baseUri.toString(), 'v2-notices', deviceId])
-            : null,
-        secondaryInterval: endpoint == TrufiBolEndpoint.noticesV2
-            ? const Duration(seconds: 60)
-            : null,
-        mailboxSubmissionScope: posting
-            ? jsonEncode([config.baseUri.toString(), deviceId])
-            : null,
-        mailboxSubmissionLimit: deviceId == null ? 30 : 10,
-        minimumInterval: switch (endpoint) {
-          TrufiBolEndpoint.mailboxTypes => Duration.zero,
-          TrufiBolEndpoint.mailboxSubmit ||
-          TrufiBolEndpoint.mailboxTicket => Duration.zero,
-          TrufiBolEndpoint.departures ||
-          TrufiBolEndpoint.departuresV2 ||
-          TrufiBolEndpoint.noticesV2 => const Duration(seconds: 15),
-          TrufiBolEndpoint.routes => const Duration(seconds: 600),
-          TrufiBolEndpoint.vehiclesGeoJson => const Duration(seconds: 10),
-          TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
-          TrufiBolEndpoint.notices => const Duration(seconds: 60),
-        },
-      );
-      final abort = Completer<void>();
-      _aborts.add(abort);
-      final request =
-          http.AbortableRequest(
-              posting ? 'POST' : 'GET',
-              uri,
-              abortTrigger: abort.future,
-            )
-            // Avoid forwarding a Consulta key to an unexpected redirect target.
-            ..followRedirects = false
-            ..headers.addAll({
-              'Accept': endpoint == TrufiBolEndpoint.routes
-                  ? 'text/csv'
-                  : 'application/json',
-              'X-Api-Key': ?credential,
-              'X-Device-Id': ?deviceId,
-              if (posting) 'Content-Type': 'application/json',
-            });
-      if (body != null) request.body = jsonEncode(body);
-      try {
-        final pending = _http.send(request).then(http.Response.fromStream);
-        slot.holdUntil(pending);
-        final response = await pending.timeout(
-          config.timeout,
-          onTimeout: () {
-            if (!abort.isCompleted) abort.complete();
-            throw TimeoutException('TrufiBol request timeout');
-          },
-        );
-        _checkOpen();
-        final status = response.statusCode;
-        if (status != 200 && !(posting && status == 201)) {
-          if (status == 401) {
-            if (credential != null) coordinator.rejectAuthorization(credential);
-            throw TrufiBolException(
-              TrufiBolErrorKind.unauthorized,
-              statusCode: status,
-            );
-          }
-          if (status == 429) {
-            final wait = _retryAfter(response.headers['retry-after']);
-            if (mailbox) {
-              coordinator.deferQuery(query, wait);
-            } else {
-              coordinator.rateLimit(wait);
-            }
-            throw TrufiBolException(
-              TrufiBolErrorKind.rateLimited,
-              statusCode: status,
-              retryAt: config.clock().add(wait),
-            );
-          }
-          final kind = switch (status) {
-            400 || 405 || 414 => TrufiBolErrorKind.invalidRequest,
-            404 => TrufiBolErrorKind.notFound,
-            >= 500 => TrufiBolErrorKind.server,
-            _ => TrufiBolErrorKind.invalidResponse,
-          };
-          throw TrufiBolException(
-            kind,
-            statusCode: status,
-            retryAt: kind == TrufiBolErrorKind.server
-                ? coordinator.fail(scope, kind)
-                : null,
-          );
-        }
-        final body = utf8.decode(response.bodyBytes);
-        if (endpoint == TrufiBolEndpoint.departuresV2) {
-          // Also protect direct client callers from polling before the server's
-          // advertised update. Full contract parsing belongs to the repository.
-          try {
-            final decoded = jsonDecode(body);
-            final seconds = decoded is Map ? decoded['next_update_s'] : null;
-            if (seconds is int &&
-                seconds >= 15 &&
-                seconds <= 9007199254740991) {
-              coordinator.deferQuery(query, Duration(seconds: seconds));
-            }
-          } on FormatException {
-            // Repository parsing reports malformed responses consistently.
-          }
-        }
-        coordinator.success(scope);
-        return body;
-      } on TrufiBolException {
-        rethrow;
-      } on TimeoutException {
+    return guardParams;
+  }
+
+  bool _isMailbox(TrufiBolEndpoint endpoint) => const {
+    TrufiBolEndpoint.mailboxTypes,
+    TrufiBolEndpoint.mailboxSubmit,
+    TrufiBolEndpoint.mailboxTicket,
+  }.contains(endpoint);
+
+  Duration _minimumInterval(TrufiBolEndpoint endpoint) => switch (endpoint) {
+    TrufiBolEndpoint.mailboxTypes => Duration.zero,
+    TrufiBolEndpoint.mailboxSubmit ||
+    TrufiBolEndpoint.mailboxTicket => Duration.zero,
+    TrufiBolEndpoint.departures ||
+    TrufiBolEndpoint.departuresV2 ||
+    TrufiBolEndpoint.noticesV2 => const Duration(seconds: 15),
+    TrufiBolEndpoint.routes => const Duration(seconds: 600),
+    TrufiBolEndpoint.vehiclesGeoJson => const Duration(seconds: 10),
+    TrufiBolEndpoint.routesGeoJson => const Duration(seconds: 3600),
+    TrufiBolEndpoint.notices => const Duration(seconds: 60),
+  };
+
+  http.AbortableRequest _buildRequest(
+    TrufiBolEndpoint endpoint,
+    Uri uri,
+    String? credential,
+    String? deviceId,
+    Map<String, Object>? body,
+    Completer<void> abort,
+  ) {
+    final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
+    final request =
+        http.AbortableRequest(
+            posting ? 'POST' : 'GET',
+            uri,
+            abortTrigger: abort.future,
+          )
+          // Avoid forwarding a Consulta key to an unexpected redirect target.
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': endpoint == TrufiBolEndpoint.routes
+                ? 'text/csv'
+                : 'application/json',
+            'X-Api-Key': ?credential,
+            'X-Device-Id': ?deviceId,
+            if (posting) 'Content-Type': 'application/json',
+          });
+    if (body != null) request.body = jsonEncode(body);
+    return request;
+  }
+
+  String _readResponse(
+    http.Response response, {
+    required TrufiBolEndpoint endpoint,
+    required bool posting,
+    required bool mailbox,
+    required String? credential,
+    required String scope,
+    required String query,
+  }) {
+    final status = response.statusCode;
+    if (status != 200 && !(posting && status == 201)) {
+      if (status == 401) {
+        if (credential != null) coordinator.rejectAuthorization(credential);
         throw TrufiBolException(
-          TrufiBolErrorKind.timeout,
-          retryAt: coordinator.fail(scope, TrufiBolErrorKind.timeout),
+          TrufiBolErrorKind.unauthorized,
+          statusCode: status,
         );
-      } on FormatException {
-        throw const TrufiBolException(TrufiBolErrorKind.invalidResponse);
-      } catch (_) {
-        if (_disposed) {
-          throw const TrufiBolException(TrufiBolErrorKind.disposed);
-        }
-        throw TrufiBolException(
-          TrufiBolErrorKind.network,
-          retryAt: coordinator.fail(scope, TrufiBolErrorKind.network),
-        );
-      } finally {
-        _aborts.remove(abort);
       }
-    });
+      if (status == 429) {
+        final wait = _retryAfter(response.headers['retry-after']);
+        if (mailbox) {
+          coordinator.deferQuery(query, wait);
+        } else {
+          coordinator.rateLimit(wait);
+        }
+        throw TrufiBolException(
+          TrufiBolErrorKind.rateLimited,
+          statusCode: status,
+          retryAt: config.clock().add(wait),
+        );
+      }
+      final kind = switch (status) {
+        400 || 405 || 414 => TrufiBolErrorKind.invalidRequest,
+        404 => TrufiBolErrorKind.notFound,
+        >= 500 => TrufiBolErrorKind.server,
+        _ => TrufiBolErrorKind.invalidResponse,
+      };
+      throw TrufiBolException(
+        kind,
+        statusCode: status,
+        retryAt: kind == TrufiBolErrorKind.server
+            ? coordinator.fail(scope, kind)
+            : null,
+      );
+    }
+    final body = utf8.decode(response.bodyBytes);
+    if (endpoint == TrufiBolEndpoint.departuresV2) {
+      // Also protect direct client callers from polling before the server's
+      // advertised update. Full contract parsing belongs to the repository.
+      try {
+        final decoded = jsonDecode(body);
+        final seconds = decoded is Map ? decoded['next_update_s'] : null;
+        if (seconds is int && seconds >= 15 && seconds <= 9007199254740991) {
+          coordinator.deferQuery(query, Duration(seconds: seconds));
+        }
+      } on FormatException {
+        // Repository parsing reports malformed responses consistently.
+      }
+    }
+    coordinator.success(scope);
+    return body;
   }
 
   Future<String> _resolveDeviceId() async {
