@@ -58,15 +58,7 @@ class TrufiBolNoticesCubit extends TrufiBolPollingCubit<NoticesResponse> {
     if (boundaries.isEmpty) return;
     _validity = Timer(boundaries.first.difference(now), () {
       if (isClosed || !active) return;
-      emit(
-        TrufiBolLoadState(
-          snapshot: state.snapshot,
-          error: state.error,
-          loading: state.loading,
-          stale: state.snapshot?.isStaleAt(clock()) ?? false,
-          attempted: state.attempted,
-        ),
-      );
+      emit(state.copyWith(stale: state.snapshot?.isStaleAt(clock()) ?? false));
       _scheduleValidity(state.snapshot);
     });
   }

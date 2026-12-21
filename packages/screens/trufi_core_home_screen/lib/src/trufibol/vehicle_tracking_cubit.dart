@@ -217,16 +217,8 @@ class VehicleTrackingCubit extends TrufiBolPollingCubit<DepartureResponse> {
         : null;
     if (!identical(visible, _publishedGpsPosition) && !isClosed) {
       _publishedGpsPosition = visible;
-      final previous = state;
-      emit(
-        TrufiBolLoadState(
-          snapshot: previous.snapshot,
-          error: previous.error,
-          loading: previous.loading,
-          stale: previous.stale,
-          attempted: previous.attempted,
-        ),
-      );
+      // GPS lives outside the load state; a new state instance notifies listeners.
+      emit(state.copyWith());
     }
     if (position != null && _gpsActive && position.freshAt(clock())) {
       final remaining = const Duration(seconds: 90) - position.ageAt(clock());

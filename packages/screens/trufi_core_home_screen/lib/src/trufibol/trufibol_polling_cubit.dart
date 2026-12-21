@@ -25,6 +25,22 @@ class TrufiBolLoadState<T> {
       (error!.allowsStale && error!.kind != TrufiBolErrorKind.invalidResponse);
 }
 
+/// Internal copy for transitions that keep the snapshot and error unchanged.
+/// The package entry point exports the state type, but not this extension.
+extension TrufiBolLoadStateCopy<T> on TrufiBolLoadState<T> {
+  TrufiBolLoadState<T> copyWith({
+    bool? loading,
+    bool? stale,
+    bool? attempted,
+  }) => TrufiBolLoadState<T>(
+    snapshot: snapshot,
+    error: error,
+    loading: loading ?? this.loading,
+    stale: stale ?? this.stale,
+    attempted: attempted ?? this.attempted,
+  );
+}
+
 /// One-shot UI scheduling, not transport retry/backoff. All reads go through
 /// the injected repository and retain its guards, quota and Retry-After.
 abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
@@ -72,14 +88,7 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
     if (!value && invalidateOnPause) {
       _generation++;
       if (preserveQueryInterval && state.loading) {
-        emit(
-          TrufiBolLoadState(
-            snapshot: state.snapshot,
-            error: state.error,
-            stale: state.stale,
-            attempted: state.attempted,
-          ),
-        );
+        emit(state.copyWith(loading: false));
       }
     }
     _poll?.cancel();
@@ -174,10 +183,8 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
     final previous = state.snapshot;
     final attempted = state.attempted;
     emit(
-      TrufiBolLoadState(
-        snapshot: previous,
+      state.copyWith(
         loading: true,
-        error: state.error,
         stale: previous?.isStaleAt(clock()) ?? false,
         attempted: true,
       ),
@@ -275,20 +282,11 @@ abstract class TrufiBolPollingCubit<T> extends Cubit<TrufiBolLoadState<T>> {
 
   void _updateExpiry() {
     _expiry?.cancel();
-    final snapshot = state.snapshot;
     final deadline = presentationExpiresAt;
     if (deadline == null || !_active || isClosed) return;
     final stale = !clock().isBefore(deadline);
     if (stale != state.stale) {
-      emit(
-        TrufiBolLoadState(
-          snapshot: snapshot,
-          error: state.error,
-          loading: state.loading,
-          stale: stale,
-          attempted: state.attempted,
-        ),
-      );
+      emit(state.copyWith(stale: stale));
     }
     if (!stale) {
       _expiry = Timer(deadline.difference(clock()), _updateExpiry);
