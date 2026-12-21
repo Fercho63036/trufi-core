@@ -198,6 +198,24 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
     }
   }
 
+  DateTime _refreshDue(
+    DateTime due,
+    Iterable<DepartureV2RouteState> routes,
+    TrufiBolException? error,
+  ) {
+    for (final route in routes) {
+      final seconds = route.snapshot.data.nextUpdateS.clamp(15, 2147483647);
+      final candidate = route.snapshot.fetchedAt.add(
+        Duration(seconds: seconds),
+      );
+      if (candidate.isAfter(due)) due = candidate;
+    }
+    if (error?.retryAt case final retryAt?) {
+      if (retryAt.isAfter(due)) due = retryAt;
+    }
+    return due;
+  }
+
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
     _refreshTimer = null;
@@ -210,17 +228,11 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
     }
     final error = state.error;
     if (error != null && !error.allowsStale) return;
-    var due = (_lastAttempt ?? clock()).add(const Duration(seconds: 15));
-    for (final route in state.routes.values) {
-      final seconds = route.snapshot.data.nextUpdateS.clamp(15, 2147483647);
-      final candidate = route.snapshot.fetchedAt.add(
-        Duration(seconds: seconds),
-      );
-      if (candidate.isAfter(due)) due = candidate;
-    }
-    if (error?.retryAt case final retryAt?) {
-      if (retryAt.isAfter(due)) due = retryAt;
-    }
+    final due = _refreshDue(
+      (_lastAttempt ?? clock()).add(const Duration(seconds: 15)),
+      state.routes.values,
+      error,
+    );
     final delay = due.difference(clock());
     _refreshTimer = Timer(delay.isNegative ? Duration.zero : delay, () async {
       if (!_automatic || !_foreground || isClosed) return;
@@ -402,6 +414,28 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
     return _current(generation);
   }
 
+  void _recordResults(
+    Map<int, DepartureV2RouteState> routes,
+    DataSnapshot<DepartureV2Response> snapshot,
+  ) {
+    for (final result in snapshot.data.results) {
+      routes[result.osm] = DepartureV2RouteState(result, snapshot);
+    }
+  }
+
+  DepartureV2State _batchFailureState({
+    required Map<int, DepartureV2RouteState> routes,
+    required int pendingBatches,
+    required TrufiBolException error,
+    required DepartureV2Batch batch,
+  }) => DepartureV2State(
+    routes: routes,
+    pendingBatches: pendingBatches,
+    error: error,
+    errorBatch: batch.osm,
+    selectedVehicle: state.selectedVehicle,
+  );
+
   Future<void> _consume(int generation, {required bool refresh}) async {
     final routes = Map<int, DepartureV2RouteState>.of(state.routes);
     final batches = _batches;
@@ -431,9 +465,7 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
           if (!_current(generation)) return;
           final error = snapshot.refreshError;
           if (error != null) {
-            for (final result in snapshot.data.results) {
-              routes[result.osm] = DepartureV2RouteState(result, snapshot);
-            }
+            _recordResults(routes, snapshot);
             throw error;
           }
           break;
@@ -449,35 +481,31 @@ class DepartureV2Cubit extends Cubit<DepartureV2State> {
             continue;
           }
           emit(
-            DepartureV2State(
+            _batchFailureState(
               routes: routes,
               pendingBatches: batches.length - i,
               error: error,
-              errorBatch: batch.osm,
-              selectedVehicle: state.selectedVehicle,
+              batch: batch,
             ),
           );
           return;
         } catch (_) {
           if (_current(generation)) {
             emit(
-              DepartureV2State(
+              _batchFailureState(
                 routes: routes,
                 pendingBatches: batches.length - i,
                 error: const TrufiBolException(
                   TrufiBolErrorKind.invalidResponse,
                 ),
-                errorBatch: batch.osm,
-                selectedVehicle: state.selectedVehicle,
+                batch: batch,
               ),
             );
           }
           return;
         }
       }
-      for (final result in snapshot.data.results) {
-        routes[result.osm] = DepartureV2RouteState(result, snapshot);
-      }
+      _recordResults(routes, snapshot);
       final selected = state.selectedVehicle;
       final updatedSelection =
           selected != null && batch.osm.contains(selected.osm)

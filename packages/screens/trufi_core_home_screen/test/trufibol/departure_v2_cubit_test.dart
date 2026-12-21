@@ -132,6 +132,32 @@ void main() {
     },
   );
 
+  testWidgets('reports pending batches without replacing earlier routes', (
+    tester,
+  ) async {
+    final trips = List.generate(21, (_) => itinerary());
+    for (var i = 0; i < trips.length; i++) {
+      resolver.ids[trips[i].legs.first] = i + 1;
+    }
+    final operation = cubit.select(itineraries: trips, origin: origin);
+    await tester.pump();
+    expect(cubit.state.routes, hasLength(20));
+    expect(cubit.state.loading, isTrue);
+    expect(cubit.state.pendingBatches, 1);
+    final firstRoute = cubit.state.routes[1];
+    expect(repository.calls, hasLength(1));
+    now = now.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    expect(repository.calls, hasLength(2));
+    await tester.pump();
+    expect(cubit.state.routes, hasLength(21));
+    await operation;
+    expect(cubit.state.loading, isFalse);
+    expect(cubit.state.pendingBatches, 0);
+    expect(identical(cubit.state.routes[1], firstRoute), isTrue);
+    expect(repository.calls.last, [21]);
+  });
+
   testWidgets('cancel and replacement discard previous pending responses', (
     tester,
   ) async {
@@ -212,6 +238,27 @@ void main() {
     await operation;
     expect(repository.calls, hasLength(2));
     expect(cubit.state.routes.keys, [1]);
+  });
+
+  testWidgets('cancel resolves a pending local coordinator wait', (
+    tester,
+  ) async {
+    final trip = itinerary();
+    resolver.ids[trip.legs.first] = 1;
+    repository.failure = TrufiBolException(
+      TrufiBolErrorKind.rateLimited,
+      retryAt: now.add(const Duration(seconds: 15)),
+    );
+    final operation = cubit.select(itineraries: [trip], origin: origin);
+    await tester.pump();
+    expect(repository.calls, hasLength(1));
+    cubit.cancel();
+    await operation;
+    now = now.add(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 30));
+    expect(repository.calls, hasLength(1));
+    expect(cubit.state.routes, isEmpty);
+    expect(cubit.state.loading, isFalse);
   });
 
   testWidgets('invalidates a pending itinerary resolution', (tester) async {
@@ -395,5 +442,31 @@ void main() {
     cubit.setActivity(panelOpen: false, foreground: true);
     await tester.pump();
     expect(cubit.state.routes.keys, [1]);
+  });
+
+  testWidgets('background releases a batch wait and resumes from first batch', (
+    tester,
+  ) async {
+    final trips = List.generate(21, (_) => itinerary());
+    for (var i = 0; i < trips.length; i++) {
+      resolver.ids[trips[i].legs.first] = i + 1;
+    }
+    final operation = cubit.select(itineraries: trips, origin: origin);
+    await tester.pump();
+    expect(repository.calls, hasLength(1));
+    cubit.setActivity(panelOpen: false, foreground: false);
+    await operation;
+    now = now.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    expect(repository.calls, hasLength(1));
+    cubit.setActivity(panelOpen: false, foreground: true);
+    await tester.pump();
+    expect(repository.calls, hasLength(2));
+    expect(repository.calls.last, hasLength(20));
+    now = now.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    expect(repository.calls, hasLength(3));
+    expect(repository.calls.last, [21]);
+    expect(cubit.state.routes, hasLength(21));
   });
 }
