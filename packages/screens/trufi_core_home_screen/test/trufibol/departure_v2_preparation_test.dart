@@ -70,6 +70,123 @@ void main() {
   });
 
   test(
+    'selection uses caller coordinates and resolver without preparation',
+    () async {
+      final first = itinerary();
+      final duplicate = itinerary();
+      final last = itinerary();
+      resolver.ids[first.legs.first] = 101;
+      resolver.ids[duplicate.legs.first] = 101;
+      resolver.ids[last.legs.first] = 102;
+      location.permission = LocationPermissionStatus.denied;
+      id.fails = true;
+      const passenger = LatLng(-17.41, -66.21);
+
+      final batches = await preparation.prepareSelection(
+        itineraries: [first, duplicate, last],
+        origin: origin,
+        userLocation: passenger,
+      );
+
+      expect(batches, hasLength(1));
+      expect(batches.single.origin, origin);
+      expect(batches.single.userLocation, passenger);
+      expect(batches.single.osm, [101, 102]);
+      expect(batches.single.contexts[101]!.itinerary, same(first));
+      expect(batches.single.routeContexts.map((c) => c.itinerary), [
+        first,
+        duplicate,
+        last,
+      ]);
+      expect(resolver.calls, [
+        first.legs.first,
+        duplicate.legs.first,
+        last.legs.first,
+      ]);
+      expect(alternatives.status, AlternativesPreparationStatus.paused);
+      expect(alternatives.context, isNull);
+      expect(preparation.alternatives, same(alternatives));
+      expect(location.reads, 0);
+    },
+  );
+
+  test('selection instances retain the alternatives dependency', () async {
+    final selection = DepartureV2Preparation(alternatives);
+
+    expect(selection.alternatives, same(alternatives));
+    expect(
+      await selection.prepare(itineraries: [itinerary()], origin: origin),
+      isNull,
+    );
+    expect(alternatives.status, AlternativesPreparationStatus.paused);
+    expect(resolver.calls, isEmpty);
+    expect(location.reads, 0);
+  });
+
+  test('selection matches batches across preparation instances', () async {
+    final first = itinerary();
+    final duplicate = itinerary();
+    final last = itinerary();
+    resolver.ids[first.legs.first] = 101;
+    resolver.ids[duplicate.legs.first] = 101;
+    resolver.ids[last.legs.first] = 102;
+    const passenger = LatLng(-17.41, -66.21);
+    final candidates = [first, duplicate, last];
+    final legacy = await preparation.prepareSelection(
+      itineraries: candidates,
+      origin: origin,
+      userLocation: passenger,
+    );
+    resolver.calls.clear();
+
+    final secondPreparation = DepartureV2Preparation(alternatives);
+    expect(secondPreparation.alternatives, same(alternatives));
+    final direct = await secondPreparation.prepareSelection(
+      itineraries: candidates,
+      origin: origin,
+      userLocation: passenger,
+    );
+
+    expect(direct, hasLength(legacy.length));
+    expect(direct.single.origin, legacy.single.origin);
+    expect(direct.single.userLocation, legacy.single.userLocation);
+    expect(direct.single.osm, legacy.single.osm);
+    expect(direct.single.contexts[101]!.itinerary, same(first));
+    expect(direct.single.routeContexts.map((c) => c.itinerary), [
+      first,
+      duplicate,
+      last,
+    ]);
+    expect(resolver.calls, [
+      first.legs.first,
+      duplicate.legs.first,
+      last.legs.first,
+    ]);
+    expect(location.reads, 0);
+  });
+
+  test('selection validates coordinates before resolving', () async {
+    final candidate = itinerary();
+    await expectLater(
+      preparation.prepareSelection(
+        itineraries: [candidate],
+        origin: const LatLng(91, 0),
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      preparation.prepareSelection(
+        itineraries: [candidate],
+        origin: origin,
+        userLocation: const LatLng(0, 181),
+      ),
+      throwsArgumentError,
+    );
+    expect(resolver.calls, isEmpty);
+    expect(location.reads, 0);
+  });
+
+  test(
     'deduplicates by directional OSM and snapshots common coordinates',
     () async {
       await ready();
