@@ -33,6 +33,7 @@ import '../trufibol/departure_v2_cubit.dart';
 import '../trufibol/departure_v2_preparation.dart';
 import '../trufibol/alternatives_preparation.dart';
 import '../trufibol/itinerary_arrivals_v2.dart';
+import '../trufibol/home_screen_session_decisions.dart';
 import 'live_vehicle_info_panel.dart';
 import 'poi_compact_card.dart';
 import 'live_vehicles_settings_section.dart';
@@ -204,53 +205,32 @@ class _HomeScreenState extends State<HomeScreen>
       _trufiBolPlanPlaces = places;
       _trufiBolPlanEngine = engine;
     }
-    final matchesPlan =
-        places == _trufiBolPlanPlaces && identical(engine, _trufiBolPlanEngine);
-    final selected =
-        state.isLoading ||
-            !matchesPlan ||
-            state.plan == null ||
-            from == null ||
-            to == null ||
-            !(state.plan?.itineraries?.contains(state.selectedItinerary) ??
-                false)
-        ? null
-        : state.selectedItinerary;
-    final group = selected == null
-        ? null
-        : state.plan?.groupedItineraries
-              ?.where(
-                (g) => g.alternatives.any((it) => identical(it, selected)),
-              )
-              .firstOrNull;
-    final key = (
-      state.plan,
-      group ?? selected,
-      from?.latitude,
-      from?.longitude,
-      to?.latitude,
-      to?.longitude,
-      state.isLoading,
-      _routingEngineManager?.currentEngine,
+    final decision = resolveHomeTrufiBolItinerary(
+      state: state,
+      places: places,
+      planPlaces: _trufiBolPlanPlaces,
+      planEngine: _trufiBolPlanEngine,
+      matchingEngine: engine,
+      currentEngine: () => _routingEngineManager?.currentEngine,
     );
-    if (_trufiBolQueryKey == key) {
-      if (selected != null &&
-          !identical(_departuresV2?.activeItinerary, selected)) {
+    if (_trufiBolQueryKey == decision.key) {
+      if (decision.selected != null &&
+          !identical(_departuresV2?.activeItinerary, decision.selected)) {
         if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
-        _departuresV2?.setActiveItinerary(selected);
+        _departuresV2?.setActiveItinerary(decision.selected!);
       }
       return;
     }
-    _trufiBolQueryKey = key;
+    _trufiBolQueryKey = decision.key;
     if (_trufiBolOpen && !_trufiBolNotices) _closeTrufiBol();
     _applyItineraryActivity();
-    if (selected == null || from == null) {
+    if (decision.selected == null || from == null) {
       _departuresV2?.cancel();
     } else {
       unawaited(
         _departuresV2?.select(
-              itineraries: group?.alternatives ?? [selected],
-              activeItinerary: selected,
+              itineraries: decision.alternatives ?? [decision.selected!],
+              activeItinerary: decision.selected,
               origin: LatLng(from.latitude, from.longitude),
             ) ??
             Future<void>.value(),
@@ -2458,7 +2438,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _closeRating() {
-    final route = _ratingRoute;
+    _removeTrufiBolRoute(_ratingRoute);
+  }
+
+  void _removeTrufiBolRoute(ModalRoute<void>? route) {
     if (route != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (route.isActive) route.navigator?.removeRoute(route);
@@ -2469,13 +2452,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _closeMailbox() {
     _mailboxGeneration++;
-    final route = _mailboxRoute;
-    if (route != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (route.isActive) route.navigator?.removeRoute(route);
-      });
-      WidgetsBinding.instance.ensureVisualUpdate();
-    }
+    _removeTrufiBolRoute(_mailboxRoute);
   }
 
   Future<void> _openMailbox() async {
@@ -2483,18 +2460,7 @@ class _HomeScreenState extends State<HomeScreen>
     final config = widget.trufiBol;
     final repository = config?.repository;
     if (config == null || repository is! TrufiBolMailboxRepository) return;
-    final cubit = _departuresV2;
-    final selected = cubit?.state.selectedVehicle;
-    final active = cubit?.activeRoutes;
-    final validSelection =
-        selected != null &&
-        !selected.isStaleAt(config.clock()) &&
-        !selected.missing;
-    final route = validSelection
-        ? selected.result
-        : active?.length == 1
-        ? active!.values.single.result
-        : null;
+    final prefill = homeTrufiBolMailboxPrefill(_departuresV2, config.clock);
     final generation = ++_mailboxGeneration;
     _mailboxOpening = true;
     try {
@@ -2515,9 +2481,9 @@ class _HomeScreenState extends State<HomeScreen>
             routes: config.repository,
             locationService: _locationService,
             clock: config.clock,
-            initialOsm: route?.osm,
-            initialLine: route?.line,
-            initialPlate: validSelection ? selected.vehicle.plate : null,
+            initialOsm: prefill.route?.osm,
+            initialLine: prefill.route?.line,
+            initialPlate: prefill.plate,
           );
         },
       );

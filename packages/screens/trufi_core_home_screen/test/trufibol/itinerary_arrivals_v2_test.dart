@@ -354,6 +354,80 @@ void main() {
     await planner.close();
   });
 
+  testWidgets('home mailbox uses the only active route without a vehicle', (
+    tester,
+  ) async {
+    final repo = _RatingIntegratedRepository();
+    final trip = itinerary();
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository()
+        ..plan = routing.Plan(itineraries: [trip])
+        ..selected = trip
+        ..from = homeFrom
+        ..to = homeTo,
+      requestService: ScriptedPlanService(),
+    );
+    await planner.initialize();
+    await pumpHome(
+      tester,
+      planner,
+      trufiBol: HomeScreenTrufiBolConfig(
+        repository: repo,
+        geometryResolver: identityResolver(),
+      ),
+    );
+    expect(repo.callsV2, 1);
+    await tester.tap(find.byTooltip('Buzón del pasajero'));
+    await tester.pumpAndSettle();
+    final mailbox = tester.widget<MailboxV2Panel>(find.byType(MailboxV2Panel));
+    expect(mailbox.initialOsm, 101);
+    expect(mailbox.initialLine, '10');
+    expect(mailbox.initialPlate, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await planner.close();
+  });
+
+  testWidgets('changing repository closes old mailbox before opening new one', (
+    tester,
+  ) async {
+    final first = _RatingIntegratedRepository();
+    final second = _RatingIntegratedRepository();
+    final integration = ValueNotifier((
+      config:
+          HomeScreenTrufiBolConfig(repository: first)
+              as HomeScreenTrufiBolConfig?,
+      arrivalsActive: false,
+    ));
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository(),
+      requestService: ScriptedPlanService(),
+    );
+    await pumpHome(tester, planner, trufiBolState: integration);
+    await tester.tap(find.byTooltip('Buzón del pasajero'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MailboxV2Panel>(find.byType(MailboxV2Panel)).repository,
+      same(first),
+    );
+    integration.value = (
+      config: HomeScreenTrufiBolConfig(repository: second),
+      arrivalsActive: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MailboxV2Panel), findsNothing);
+    await tester.tap(find.byTooltip('Buzón del pasajero'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MailboxV2Panel>(find.byType(MailboxV2Panel)).repository,
+      same(second),
+    );
+    expect(first.sent, 0);
+    expect(second.sent, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    integration.dispose();
+    await planner.close();
+  });
+
   testWidgets(
     'late arrivals activation with restored selection keeps notices independent',
     (tester) async {
