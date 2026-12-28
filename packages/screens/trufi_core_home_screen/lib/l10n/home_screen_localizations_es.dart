@@ -559,7 +559,7 @@ class HomeScreenLocalizationsEs extends HomeScreenLocalizations {
   String get trufiBolArrivals => 'Próximas llegadas';
 
   @override
-  String get trufiBolNotices => 'Avisos de transporte';
+  String get trufiBolNotices => 'Avisos de la Alcaldía';
 
   @override
   String get trufiBolClose => 'Cerrar';

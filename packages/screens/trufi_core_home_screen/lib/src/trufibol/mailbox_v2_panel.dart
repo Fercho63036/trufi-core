@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:trufi_core_maps/trufi_core_maps.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'package:trufi_core_utils/trufi_core_utils.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -18,6 +19,8 @@ class MailboxV2Panel extends StatefulWidget {
     this.initialOsm,
     this.initialPlate,
     this.initialLine,
+    this.initialDestinationLatitude,
+    this.initialDestinationLongitude,
   });
   final TrufiBolMailboxRepository repository;
   final TrufiBolRepository routes;
@@ -25,6 +28,7 @@ class MailboxV2Panel extends StatefulWidget {
   final TrufiBolClock clock;
   final int? initialOsm;
   final String? initialPlate, initialLine;
+  final double? initialDestinationLatitude, initialDestinationLongitude;
 
   @override
   State<MailboxV2Panel> createState() => _MailboxV2PanelState();
@@ -37,12 +41,14 @@ class _MailboxDraftSnapshot {
     required this.incident,
     required this.locationRequested,
     required this.consent,
+    required this.kind,
   });
 
   final int generation;
   final bool? riding;
   final DateTime? incident;
   final bool locationRequested, consent;
+  final String? kind;
 
   bool matches(_MailboxV2PanelState panel) =>
       panel.mounted &&
@@ -50,7 +56,8 @@ class _MailboxDraftSnapshot {
       riding == panel._riding &&
       incident == panel._incident &&
       locationRequested == panel._locationRequested &&
-      consent == panel._consent;
+      consent == panel._consent &&
+      kind == panel._kind;
 }
 
 bool _needsFreshLocation(
@@ -92,12 +99,20 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
   bool _permissionPending = false;
   bool _locationRequested = false;
   bool _receiptShown = false;
+  bool _plateEnteredByUser = false;
   int _permissionGeneration = 0;
   String? _kind, _type, _line;
   int? _osm;
   DateTime? _incident;
   MailboxTracePoint? _incidentPoint;
+  MapLocationResult? _dropoffPoint;
   List<TrufiBolRoute> _routes = [];
+
+  bool get _historicalLostItem => _kind == 'objeto_perdido' && _riding == false;
+
+  void _clearPrefilledHistoricalPlate() {
+    if (_historicalLostItem && !_plateEnteredByUser) _plate.clear();
+  }
 
   @override
   void initState() {
@@ -137,6 +152,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       _permissionGeneration++;
       _cubit.clearTrace();
       _incidentPoint = null;
+      _dropoffPoint = null;
       _locationRequested = false;
       if (mounted) {
         setState(() {
@@ -267,6 +283,32 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     }
   }
 
+  Future<void> _chooseDropoffPoint() async {
+    final generation = _permissionGeneration;
+    final selected = await Navigator.push<MapLocationResult>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ChooseOnMapScreen(
+          configuration: ChooseOnMapConfiguration(
+            title: '¿Dónde bajó?',
+            confirmButtonText: 'Confirmar punto de bajada',
+            initialLatitude:
+                _dropoffPoint?.latitude ?? widget.initialDestinationLatitude,
+            initialLongitude:
+                _dropoffPoint?.longitude ?? widget.initialDestinationLongitude,
+          ),
+        ),
+      ),
+    );
+    if (!mounted ||
+        generation != _permissionGeneration ||
+        !_historicalLostItem ||
+        selected == null) {
+      return;
+    }
+    setState(() => _dropoffPoint = selected);
+  }
+
   Future<void> _callEmergency(String number) async {
     try {
       if (await launchUrl(Uri(scheme: 'tel', path: number))) return;
@@ -285,16 +327,17 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
 
   Future<void> _chooseDate() async {
     final now = widget.clock();
+    final localNow = now.toLocal();
     final date = await showDatePicker(
       context: context,
-      initialDate: now,
-      firstDate: now.subtract(const Duration(days: 7)),
-      lastDate: now,
+      initialDate: _incident?.toLocal() ?? localNow,
+      firstDate: localNow.subtract(const Duration(days: 7)),
+      lastDate: localNow,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(now),
+      initialTime: TimeOfDay.fromDateTime(_incident?.toLocal() ?? localNow),
     );
     if (time == null || !mounted) return;
     final incident = DateTime(
@@ -322,6 +365,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
 
   void _clearPrivateFields() {
     _incidentPoint = null;
+    _dropoffPoint = null;
     _incident = null;
     _locationRequested = false;
     for (final controller in [_text, _plate, _name, _phone, _email]) {
@@ -351,11 +395,11 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     type: _type,
     text: _text.text,
     osm: _osm,
-    plate: _plate.text,
-    trace: trace,
+    plate: _historicalLostItem && !_plateEnteredByUser ? null : _plate.text,
+    trace: _historicalLostItem ? const [] : trace,
     ts: trace.isEmpty ? _incident ?? point?.ts : null,
-    lat: point?.lat,
-    lon: point?.lon,
+    lat: _historicalLostItem ? _dropoffPoint?.latitude : point?.lat,
+    lon: _historicalLostItem ? _dropoffPoint?.longitude : point?.lon,
     wantsReply: _reply,
     name: _name.text,
     phone: _phone.text,
@@ -370,10 +414,13 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       incident: _incident,
       locationRequested: _locationRequested,
       consent: _consent,
+      kind: _kind,
     );
 
     var trace = _currentReportTrace(draft.riding, draft.consent);
-    MailboxTracePoint? point = draft.riding == true && draft.consent
+    MailboxTracePoint? point = _historicalLostItem
+        ? null
+        : draft.riding == true && draft.consent
         ? (trace.isNotEmpty ? trace.last : null)
         : _incidentPoint;
     point = _freshPointOrNull(point);
@@ -405,7 +452,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     trace = _currentReportTrace(draft.riding, draft.consent);
     point = _freshPointOrNull(point);
 
-    if (_locationRequested && point == null) {
+    if (!_historicalLostItem && _locationRequested && point == null) {
       if (!mounted || !draft.matches(this)) return;
       final sendWithoutGps = await showDialog<bool>(
         context: context,
@@ -465,6 +512,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     int? maxLength,
     int maxLines = 1,
     TextInputType? keyboardType,
+    ValueChanged<String>? onChanged,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: TextFormField(
@@ -477,6 +525,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
       maxLength: maxLength,
       maxLines: maxLines,
       keyboardType: keyboardType,
+      onChanged: onChanged,
     ),
   );
 
@@ -620,7 +669,7 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     Text(
       receipt.delivered
           ? 'Entregado a la organización'
-          : 'Pendiente de entrega a la organización',
+          : 'La organización todavía no está registrada en TrufiBol; su mensaje queda en espera',
     ),
   ];
 
@@ -640,10 +689,30 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
           DropdownMenuItem(value: choice.code, child: Text(choice.label)),
       ],
       validator: (value) => value == null ? 'Seleccione una categoría' : null,
-      onChanged: (value) => setState(() {
-        _kind = value;
-        _type = null;
-      }),
+      onChanged: (value) {
+        final changesHistoricalDraft =
+            _historicalLostItem ||
+            (value == 'objeto_perdido' && _riding == false);
+        if (changesHistoricalDraft) {
+          _permissionGeneration++;
+          _cubit.clearTrace();
+        }
+        setState(() {
+          _kind = value;
+          _type = null;
+          if (changesHistoricalDraft || value == 'objeto_perdido') {
+            _incident = null;
+          }
+          if (changesHistoricalDraft) {
+            _incidentPoint = null;
+            _dropoffPoint = null;
+            _locationRequested = false;
+            _consent = false;
+            _permissionPending = false;
+            _clearPrefilledHistoricalPlate();
+          }
+        });
+      },
     ),
     if (_kind == 'emergencia') ...[
       const Text(
@@ -711,20 +780,41 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
         }),
         child: const Text('Quitar línea'),
       ),
-    _field(_plate, 'Matrícula (si la conoce)'),
+    _field(
+      _plate,
+      'Matrícula (si la conoce)',
+      onChanged: (_) => _plateEnteredByUser = true,
+    ),
     if (_riding == false)
       TextButton(
         onPressed: _chooseDate,
         child: Text(
           _incident == null
-              ? 'Fecha y hora del incidente (opcional)'
+              ? _historicalLostItem
+                    ? '¿A qué hora aproximadamente bajó del trufi?'
+                    : 'Fecha y hora del incidente (opcional)'
               : '${MaterialLocalizations.of(context).formatMediumDate(_incident!)} · ${TimeOfDay.fromDateTime(_incident!).format(context)}',
         ),
       ),
   ];
 
   List<Widget> _locationFields(MailboxV2State state) => [
-    if (_riding == false || !_consent) ...[
+    if (_historicalLostItem) ...[
+      const Text('¿Dónde bajó?'),
+      OutlinedButton(
+        onPressed: _chooseDropoffPoint,
+        child: Text(
+          _dropoffPoint == null
+              ? 'Seleccionar punto de bajada en el mapa'
+              : 'Punto de bajada: ${_dropoffPoint!.latitude.toStringAsFixed(5)}, ${_dropoffPoint!.longitude.toStringAsFixed(5)}',
+        ),
+      ),
+      if (_dropoffPoint != null)
+        TextButton(
+          onPressed: () => setState(() => _dropoffPoint = null),
+          child: const Text('Quitar punto de bajada'),
+        ),
+    ] else if (_riding == false || !_consent) ...[
       OutlinedButton(
         onPressed: _permissionPending
             ? null
@@ -836,9 +926,12 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
                     setState(() {
                       _riding = riding;
                       _incidentPoint = null;
+                      _dropoffPoint = null;
+                      if (_kind == 'objeto_perdido') _incident = null;
                       _locationRequested = false;
                       _consent = false;
                       _permissionPending = false;
+                      _clearPrefilledHistoricalPlate();
                     });
                   },
                 ),

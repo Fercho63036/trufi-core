@@ -561,7 +561,7 @@ class HomeScreenLocalizationsDe extends HomeScreenLocalizations {
   String get trufiBolArrivals => 'Nächste Ankünfte';
 
   @override
-  String get trufiBolNotices => 'Verkehrsmeldungen';
+  String get trufiBolNotices => 'Hinweise der Stadtverwaltung';
 
   @override
   String get trufiBolClose => 'Schließen';

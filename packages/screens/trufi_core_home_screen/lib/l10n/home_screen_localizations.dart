@@ -1015,10 +1015,10 @@ abstract class HomeScreenLocalizations {
   /// **'Upcoming arrivals'**
   String get trufiBolArrivals;
 
-  /// TrufiBol arrivals and transport notices.
+  /// TrufiBol arrivals and municipal notices.
   ///
   /// In en, this message translates to:
-  /// **'Transport notices'**
+  /// **'Municipal notices'**
   String get trufiBolNotices;
 
   /// TrufiBol arrivals and transport notices.

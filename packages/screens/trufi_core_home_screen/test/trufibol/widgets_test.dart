@@ -634,7 +634,7 @@ void main() {
     );
     await pumpHome(tester, planner);
     expect(find.byTooltip('Upcoming arrivals'), findsNothing);
-    expect(find.byTooltip('Transport notices'), findsNothing);
+    expect(find.byTooltip('Municipal notices'), findsNothing);
     expect(repo.calls, isEmpty);
     expect(repo.noticeCalls, isEmpty);
     await removePanel(tester);
@@ -656,7 +656,7 @@ void main() {
       );
       final previous = planner.state;
       expect(find.byTooltip('Upcoming arrivals'), findsNothing);
-      await tester.tap(find.byTooltip('Transport notices'));
+      await tester.tap(find.byTooltip('Municipal notices'));
       await tester.pumpAndSettle();
       expect(repo.calls, isEmpty);
       expect(repo.v2Calls, isEmpty);
@@ -1189,9 +1189,9 @@ void main() {
       await tester.pumpAndSettle();
       final before = repo.calls.length;
       await tester.ensureVisible(
-        find.widgetWithText(ChoiceChip, 'Transport notices'),
+        find.widgetWithText(ChoiceChip, 'Municipal notices'),
       );
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Transport notices'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Municipal notices'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 2));
       expect(repo.calls, hasLength(before));
@@ -1222,7 +1222,7 @@ void main() {
         tester,
         configFor(repo, notices: TrufiBolNoticesConfig(municipio: 1)),
       );
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Transport notices'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Municipal notices'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 4));
       expect(repo.calls, hasLength(1));
@@ -1388,7 +1388,7 @@ void main() {
       devicePixelRatio: 2,
     );
     expect(find.byTooltip('Upcoming arrivals'), findsNothing);
-    await tester.tap(find.byTooltip('Transport notices'));
+    await tester.tap(find.byTooltip('Municipal notices'));
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(moves.layers.any((layer) => layer.id == 'trufibol-notices'), isTrue);

@@ -9,6 +9,7 @@ import 'support.dart';
 const typesJson = {
   'kinds': [
     {'code': 'reclamo', 'label': 'Reclamo'},
+    {'code': 'objeto_perdido', 'label': 'Objeto perdido'},
     {'code': 'calificacion', 'label': 'Calificación'},
   ],
   'reclamo_types': [
@@ -72,7 +73,7 @@ void main() {
         repo.getMailboxTypes(),
         repo.getMailboxTypes(),
       ]);
-      expect(types.first.data.kinds.single.code, 'reclamo');
+      expect(types.first.data.kinds.first.code, 'reclamo');
       expect(requests.length, 1);
       await client.get(TrufiBolEndpoint.departuresV2, {
         'lat': '-17',
@@ -154,6 +155,86 @@ void main() {
     }
     expect(requests.length, 1);
   });
+  test(
+    'historical lost item serializes explicit zone and accepts incomplete data',
+    () async {
+      await repo.getMailboxTypes();
+      override = (_) async => jsonResponse({
+        'ok': true,
+        'ticket': 'TICKET123',
+        'kind': 'objeto_perdido',
+        'match': {'level': 'solo_linea', 'candidates': <String>[]},
+        'delivered_to_organisation': false,
+      });
+      final when = DateTime.parse('2026-12-16T11:10:00-04:00');
+      final complete = MailboxReport(
+        kind: 'objeto_perdido',
+        osm: 10716534,
+        ts: when,
+        lat: -17.3935,
+        lon: -66.157,
+      );
+      final receipt = await repo.submitMailbox(complete);
+      final body = jsonDecode(requests.last.body) as Map<String, dynamic>;
+      expect(body['ts'], when.toUtc().toIso8601String());
+      expect((body['ts'] as String).endsWith('Z'), isTrue);
+      expect(body['osm'], 10716534);
+      expect(body['lat'], -17.3935);
+      expect(body['lon'], -66.157);
+      expect(body.containsKey('trace'), isFalse);
+      expect(body.containsKey('plate'), isFalse);
+      expect(receipt.ticket, 'TICKET123');
+      expect(receipt.delivered, isFalse);
+
+      await repo.submitMailbox(
+        MailboxReport(kind: 'objeto_perdido', osm: 10716534),
+      );
+      expect(jsonDecode(requests.last.body), {
+        'kind': 'objeto_perdido',
+        'osm': 10716534,
+        'wants_reply': false,
+      });
+      final count = requests.where((r) => r.method == 'POST').length;
+      await expectLater(
+        repo.submitMailbox(
+          MailboxReport(
+            kind: 'objeto_perdido',
+            ts: now.subtract(const Duration(days: 7, seconds: 1)),
+          ),
+        ),
+        throwsA(errorKind(TrufiBolErrorKind.invalidRequest)),
+      );
+      expect(requests.where((r) => r.method == 'POST').length, count);
+    },
+  );
+
+  test(
+    'probable responses preserve zero, one and five candidates without retry',
+    () async {
+      await repo.getMailboxTypes();
+      for (final count in [0, 1, 5]) {
+        override = (request) async => jsonResponse({
+          'ok': true,
+          'ticket': 'TICKET123',
+          'kind': 'objeto_perdido',
+          'match': {
+            'level': count == 0 ? 'solo_linea' : 'probable',
+            'line': '111',
+            'candidates': [for (var i = 0; i < count; i++) 'PLATE$i'],
+          },
+          'delivered_to_organisation': false,
+        });
+        final before = requests.where((r) => r.method == 'POST').length;
+        final receipt = await repo.submitMailbox(
+          MailboxReport(kind: 'objeto_perdido'),
+        );
+        expect(receipt.level, count == 0 ? 'solo_linea' : 'probable');
+        expect(receipt.candidates, hasLength(count));
+        expect(receipt.delivered, false);
+        expect(requests.where((r) => r.method == 'POST').length, before + 1);
+      }
+    },
+  );
   test(
     'POST body includes consented coordinates and ISO trace timestamps',
     () async {

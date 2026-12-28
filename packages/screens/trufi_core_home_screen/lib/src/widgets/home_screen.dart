@@ -2461,6 +2461,7 @@ class _HomeScreenState extends State<HomeScreen>
     final repository = config?.repository;
     if (config == null || repository is! TrufiBolMailboxRepository) return;
     final prefill = homeTrufiBolMailboxPrefill(_departuresV2, config.clock);
+    final destination = context.read<RoutePlannerCubit>().state.toPlace;
     final generation = ++_mailboxGeneration;
     _mailboxOpening = true;
     try {
@@ -2484,6 +2485,8 @@ class _HomeScreenState extends State<HomeScreen>
             initialOsm: prefill.route?.osm,
             initialLine: prefill.route?.line,
             initialPlate: prefill.plate,
+            initialDestinationLatitude: destination?.latitude,
+            initialDestinationLongitude: destination?.longitude,
           );
         },
       );

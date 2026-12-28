@@ -819,9 +819,9 @@
   "@trufiBolArrivals": {
     "description": "TrufiBol arrivals and transport notices."
   },
-  "trufiBolNotices": "Transport notices",
+  "trufiBolNotices": "Municipal notices",
   "@trufiBolNotices": {
-    "description": "TrufiBol arrivals and transport notices."
+    "description": "TrufiBol arrivals and municipal notices."
   },
   "trufiBolClose": "Close",
   "@trufiBolClose": {

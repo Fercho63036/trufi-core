@@ -5,6 +5,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:trufi_core_home_screen/trufi_core_home_screen.dart';
 import 'package:trufi_core_home_screen/src/trufibol/mailbox_v2_cubit.dart';
 import 'package:trufi_core_home_screen/src/trufibol/mailbox_v2_panel.dart';
+import 'package:trufi_core_maps/trufi_core_maps.dart';
 import 'package:trufi_core_trufibol/trufi_core_trufibol.dart';
 import 'package:trufi_core_utils/trufi_core_utils.dart';
 import '../support/home_harness.dart';
@@ -23,6 +24,7 @@ class MailboxFake extends FakeTrufiBolRepository
         kinds: [
           const MailboxChoice('reclamo', 'Reclamo'),
           const MailboxChoice('emergencia', 'Emergencia'),
+          const MailboxChoice('objeto_perdido', 'Objeto perdido'),
           const MailboxChoice('calificacion', 'Calificación'),
         ],
         complaintTypes: [const MailboxChoice('desvio', 'Desvío')],
@@ -31,6 +33,22 @@ class MailboxFake extends FakeTrufiBolRepository
       ttl: const Duration(hours: 1),
     );
   }
+
+  @override
+  Future<DataSnapshot<List<TrufiBolRoute>>> getRoutes({
+    bool refresh = false,
+  }) async => snapshot([
+    const TrufiBolRoute(
+      osmRouteId: 10716534,
+      routeName: 'Centro hacia el norte',
+      from: 'Centro',
+      to: 'Norte',
+      line: '111',
+      subline: '',
+      operator: 'Organización',
+      municipioCode: 'CBB',
+    ),
+  ]);
 
   @override
   Future<MailboxReceipt> submitMailbox(MailboxReport report) async {
@@ -837,4 +855,193 @@ void main() {
       location.dispose();
     },
   );
+
+  testWidgets('historical lost item keeps optional fields empty without GPS', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => fixtureTime);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MailboxV2Panel(
+            repository: repo,
+            routes: repo,
+            locationService: location,
+            clock: () => fixtureTime,
+            initialPlate: 'PREFILLED',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No / antes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categoría'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Objeto perdido').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('¿A qué hora aproximadamente bajó del trufi?'),
+      findsOneWidget,
+    );
+    expect(find.text('¿Dónde bajó?'), findsOneWidget);
+    expect(
+      find.text('Usar ubicación actual del incidente (opcional)'),
+      findsNothing,
+    );
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    final report = repo.reports.single;
+    expect(report.kind, 'objeto_perdido');
+    expect(report.trace, isEmpty);
+    expect(report.ts, isNull);
+    expect(report.lat, isNull);
+    expect(report.lon, isNull);
+    expect(report.plate, isNull);
+    expect(location.requests, 0);
+    expect(find.text('Reporte recibido · TICKET123'), findsOneWidget);
+    expect(
+      find.text(
+        'La organización todavía no está registrada en TrufiBol; su mensaje queda en espera',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Posibles matrículas: 123ABC'), findsOneWidget);
+    expect(repo.reports, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('lost item while riding retains consented GPS trace', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final location = MutableMailboxLocation(() => fixtureTime);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MailboxV2Panel(
+            repository: repo,
+            routes: repo,
+            locationService: location,
+            clock: () => fixtureTime,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categoría'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Objeto perdido').last);
+    await tester.pumpAndSettle();
+    await tapMailboxButton(
+      tester,
+      'Compartir mi ubicación para identificar el vehículo',
+    );
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(repo.reports.single.kind, 'objeto_perdido');
+    expect(repo.reports.single.trace, hasLength(1));
+    expect(repo.reports.single.lat, -17.1);
+    expect(location.requests, 1);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('five probable candidates stay tentative on one receipt', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    repo.onSubmit = () async => const MailboxReceipt(
+      ticket: 'LOST123',
+      kind: 'objeto_perdido',
+      level: 'probable',
+      candidates: ['A1', 'B2', 'C3', 'D4', 'E5'],
+      delivered: false,
+    );
+    final location = DeniedMailboxLocation();
+    await prepareMailboxReport(
+      tester,
+      repo,
+      location,
+      () => fixtureTime,
+      riding: false,
+    );
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    expect(find.text('Reporte recibido · LOST123'), findsOneWidget);
+    expect(find.text('Identificación: Vehículos posibles'), findsOneWidget);
+    expect(
+      find.text('Posibles matrículas: A1, B2, C3, D4, E5'),
+      findsOneWidget,
+    );
+    expect(repo.reports, hasLength(1));
+    expect(find.text('Enviar reporte'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    location.dispose();
+  });
+
+  testWidgets('destination seeds editable historical point and OSM route', (
+    tester,
+  ) async {
+    final repo = MailboxFake();
+    final planner = RoutePlannerCubit(
+      repository: MemoryHomeRepository()..to = homeTo,
+      requestService: ScriptedPlanService(),
+    );
+    await planner.initialize();
+    await pumpHome(
+      tester,
+      planner,
+      trufiBol: HomeScreenTrufiBolConfig(
+        repository: repo,
+        clock: () => fixtureTime,
+      ),
+    );
+    await tester.tap(find.byTooltip('Buzón del pasajero'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No / antes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Categoría'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Objeto perdido').last);
+    await tester.pumpAndSettle();
+    await tapMailboxButton(tester, 'Elegir línea (opcional)');
+    await tester.tap(find.textContaining('Centro hacia el norte'));
+    await tester.pumpAndSettle();
+    await tapMailboxButton(tester, 'Seleccionar punto de bajada en el mapa');
+    await tester.pumpAndSettle();
+    final picker = tester.widget<ChooseOnMapScreen>(
+      find.byType(ChooseOnMapScreen),
+    );
+    expect(picker.configuration.initialLatitude, homeTo.latitude);
+    expect(picker.configuration.initialLongitude, homeTo.longitude);
+    Navigator.pop(
+      tester.element(find.byType(ChooseOnMapScreen)),
+      const MapLocationResult(latitude: -17.3935, longitude: -66.157),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Punto de bajada: -17.39350'), findsOneWidget);
+    await tapMailboxButton(
+      tester,
+      '¿A qué hora aproximadamente bajó del trufi?',
+    );
+    await tester.tap(find.text('OK').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK').last);
+    await tester.pumpAndSettle();
+    await tapMailboxButton(tester, 'Enviar reporte');
+    await tester.pumpAndSettle();
+    final report = repo.reports.single;
+    expect(report.osm, 10716534);
+    expect(report.ts, isNotNull);
+    expect(report.lat, -17.3935);
+    expect(report.lon, -66.157);
+    expect(report.trace, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await planner.close();
+  });
 }
