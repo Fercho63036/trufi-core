@@ -226,6 +226,30 @@ void main() {
     expect(repo.reports.length, 1);
     await cubit.close();
   });
+  test('413 leaves the mailbox form ready for a manual correction', () async {
+    final repo = MailboxFake();
+    final cubit = MailboxV2Cubit(
+      repository: repo,
+      clock: () => fixtureTime,
+      sampleLocation: (_) async => null,
+    );
+    await cubit.load();
+    repo.onSubmit = () async => throw const TrufiBolException(
+      TrufiBolErrorKind.invalidRequest,
+      statusCode: 413,
+    );
+    final report = MailboxReport(kind: 'reclamo', type: 'desvio');
+    await cubit.submit(report);
+    expect(cubit.state.error?.statusCode, 413);
+    expect(cubit.state.uncertain, false);
+    expect(cubit.state.types, isNotNull);
+    expect(repo.reports, hasLength(1));
+    repo.onSubmit = null;
+    await cubit.submit(report);
+    expect(repo.reports, hasLength(2));
+    expect(cubit.state.receipt, isNotNull);
+    await cubit.close();
+  });
   test('GPS failure keeps capture open for a later valid sample', () {
     fakeAsync((async) {
       final cubit = MailboxV2Cubit(

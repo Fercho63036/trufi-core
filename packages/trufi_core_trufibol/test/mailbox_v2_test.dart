@@ -258,6 +258,66 @@ void main() {
     await repo.submitMailbox(report);
   });
   test(
+    '409 and 413 are definitive POST failures without automatic retry',
+    () async {
+      await repo.getMailboxTypes();
+      final report = MailboxReport(
+        kind: 'calificacion',
+        plate: '123ABC',
+        rating: MailboxRating(stars: 4),
+      );
+      for (final status in [409, 413]) {
+        override = (request) async => jsonResponse({
+          'ok': false,
+          'error': status == 409
+              ? 'already rated this vehicle today'
+              : 'body too large',
+        }, status: status);
+        final postsBefore = requests.where((r) => r.method == 'POST').length;
+        await expectLater(
+          repo.submitMailbox(report),
+          throwsA(
+            isA<TrufiBolException>()
+                .having(
+                  (error) => error.kind,
+                  'kind',
+                  TrufiBolErrorKind.invalidRequest,
+                )
+                .having((error) => error.statusCode, 'statusCode', status),
+          ),
+        );
+        expect(
+          requests.where((r) => r.method == 'POST').length,
+          postsBefore + 1,
+        );
+      }
+    },
+  );
+  test('oversized UTF-8 body is rejected before transport', () async {
+    await repo.getMailboxTypes();
+    final requestCount = requests.length;
+    await expectLater(
+      repo.submitMailbox(
+        MailboxReport(
+          kind: 'reclamo',
+          type: 'desvio',
+          wantsReply: true,
+          name: 'ñ' * (1024 * 1024 + 1),
+        ),
+      ),
+      throwsA(
+        isA<TrufiBolException>()
+            .having(
+              (error) => error.kind,
+              'kind',
+              TrufiBolErrorKind.invalidRequest,
+            )
+            .having((error) => error.statusCode, 'statusCode', 413),
+      ),
+    );
+    expect(requests.length, requestCount);
+  });
+  test(
     'duplicate in-flight POST, malformed receipt and wrong ticket',
     () async {
       await repo.getMailboxTypes();

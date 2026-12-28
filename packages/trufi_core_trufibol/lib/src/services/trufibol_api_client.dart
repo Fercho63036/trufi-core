@@ -96,6 +96,14 @@ class TrufiBolApiClient {
       body: body,
       ticket: ticket,
     );
+    final encodedBody = body == null ? null : jsonEncode(body);
+    if (encodedBody != null &&
+        utf8.encode(encodedBody).length > 2 * 1024 * 1024) {
+      throw const TrufiBolException(
+        TrufiBolErrorKind.invalidRequest,
+        statusCode: 413,
+      );
+    }
     final uri = _buildUri(endpoint, normalized, ticket);
     final mailbox = _isMailbox(endpoint);
     final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
@@ -151,7 +159,7 @@ class TrufiBolApiClient {
         uri,
         credential,
         deviceId,
-        body,
+        encodedBody,
         abort,
       );
       try {
@@ -338,7 +346,7 @@ class TrufiBolApiClient {
     Uri uri,
     String? credential,
     String? deviceId,
-    Map<String, Object>? body,
+    String? body,
     Completer<void> abort,
   ) {
     final posting = endpoint == TrufiBolEndpoint.mailboxSubmit;
@@ -358,7 +366,7 @@ class TrufiBolApiClient {
             'X-Device-Id': ?deviceId,
             if (posting) 'Content-Type': 'application/json',
           });
-    if (body != null) request.body = jsonEncode(body);
+    if (body != null) request.body = body;
     return request;
   }
 
@@ -394,7 +402,7 @@ class TrufiBolApiClient {
         );
       }
       final kind = switch (status) {
-        400 || 405 || 414 => TrufiBolErrorKind.invalidRequest,
+        400 || 405 || 409 || 413 || 414 => TrufiBolErrorKind.invalidRequest,
         404 => TrufiBolErrorKind.notFound,
         >= 500 => TrufiBolErrorKind.server,
         _ => TrufiBolErrorKind.invalidResponse,

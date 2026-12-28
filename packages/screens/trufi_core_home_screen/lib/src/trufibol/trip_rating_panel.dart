@@ -62,7 +62,12 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
   }
 
   Future<void> _submit() async {
-    if (_saving || _stars == 0 || _pending.uncertain) return;
+    if (_saving ||
+        _stars == 0 ||
+        _pending.uncertain ||
+        _cubit.state.error?.statusCode == 409) {
+      return;
+    }
     setState(() {
       _saving = true;
       _storageError = false;
@@ -127,9 +132,13 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                 ListTile(
                   title: const Text('Calificar viaje'),
                   trailing: IconButton(
-                    tooltip: 'Calificar después',
+                    tooltip: state.error?.statusCode == 409
+                        ? 'Cerrar pendiente'
+                        : 'Calificar después',
                     onPressed: _saving || state.busy
                         ? null
+                        : state.error?.statusCode == 409
+                        ? _dismissRating
                         : () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
                   ),
@@ -159,6 +168,12 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                               ? 'Entregado a la organización'
                               : 'Pendiente de entrega a la organización',
                         ),
+                      ] else if (state.error?.statusCode == 409) ...[
+                        const Text('Ya calificó este vehículo hoy'),
+                        TextButton(
+                          onPressed: _saving ? null : _dismissRating,
+                          child: const Text('Cerrar pendiente'),
+                        ),
                       ] else if (_pending.uncertain &&
                           !state.busy &&
                           !_saving) ...[
@@ -174,6 +189,8 @@ class _TripRatingPanelState extends State<TripRatingPanel> {
                           Text(
                             state.error!.kind == TrufiBolErrorKind.rateLimited
                                 ? 'Intente nuevamente más tarde.'
+                                : state.error!.statusCode == 413
+                                ? 'La solicitud es demasiado grande. Reduzca el contenido antes de enviarla.'
                                 : 'No fue posible completar la operación.',
                           ),
                         if (state.types == null && !state.busy)

@@ -128,4 +128,83 @@ void main() {
     expect(repo.reports, isEmpty);
     expect(repo.typesCalls, 0);
   });
+  testWidgets('409 shows duplicate rating and closes pending without receipt', (
+    tester,
+  ) async {
+    final store = PendingTripRatingStore();
+    const pending = PendingTripRating(osm: 42, plate: '123ABC');
+    await store.write(pending);
+    final repo = RatingFake();
+    repo.onSubmit = () async => throw const TrufiBolException(
+      TrufiBolErrorKind.invalidRequest,
+      statusCode: 409,
+    );
+    PendingTripRating? current = pending;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TripRatingPanel(
+            repository: repo,
+            clock: () => fixtureTime,
+            pending: pending,
+            store: store,
+            onChanged: (value) => current = value,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('4 estrellas').first);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Enviar calificación'));
+    await tester.tap(find.text('Enviar calificación'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ya calificó este vehículo hoy'), findsOneWidget);
+    expect(find.text('Calificación recibida · TICKET123'), findsNothing);
+    expect(find.text('Enviar calificación'), findsNothing);
+    expect(repo.reports, hasLength(1));
+    expect((await store.read())!.uncertain, false);
+    await tester.tap(find.text('Cerrar pendiente'));
+    await tester.pumpAndSettle();
+    expect(current, isNull);
+    expect(await store.read(), isNull);
+  });
+  testWidgets('413 keeps rating editable for a reduced manual submission', (
+    tester,
+  ) async {
+    final store = PendingTripRatingStore();
+    const pending = PendingTripRating(osm: 42, plate: '123ABC');
+    await store.write(pending);
+    final repo = RatingFake();
+    repo.onSubmit = () async => throw const TrufiBolException(
+      TrufiBolErrorKind.invalidRequest,
+      statusCode: 413,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TripRatingPanel(
+            repository: repo,
+            clock: () => fixtureTime,
+            pending: pending,
+            store: store,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('4 estrellas').first);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Enviar calificación'));
+    await tester.tap(find.text('Enviar calificación'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('La solicitud es demasiado grande'),
+      findsOneWidget,
+    );
+    expect(find.text('Enviar calificación'), findsOneWidget);
+    expect(repo.reports, hasLength(1));
+    expect((await store.read())!.uncertain, false);
+  });
 }

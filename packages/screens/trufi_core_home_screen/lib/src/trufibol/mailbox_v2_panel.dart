@@ -445,17 +445,19 @@ class _MailboxV2PanelState extends State<MailboxV2Panel>
     super.dispose();
   }
 
-  String _error(TrufiBolException error) => switch (error.kind) {
-    TrufiBolErrorKind.rateLimited =>
-      error.retryAt == null
-          ? 'Intente nuevamente más tarde.'
-          : 'Vuelva a intentar después de ${TimeOfDay.fromDateTime(error.retryAt!.toLocal()).format(context)}.',
-    TrufiBolErrorKind.notFound => 'Ticket no encontrado.',
-    TrufiBolErrorKind.unauthorized =>
-      'El buzón no está disponible por el momento.',
-    TrufiBolErrorKind.invalidRequest => 'Revise los datos ingresados.',
-    _ => 'No fue posible completar la operación.',
-  };
+  String _error(TrufiBolException error) => error.statusCode == 413
+      ? 'La solicitud es demasiado grande. Reduzca el contenido antes de enviarla.'
+      : switch (error.kind) {
+          TrufiBolErrorKind.rateLimited =>
+            error.retryAt == null
+                ? 'Intente nuevamente más tarde.'
+                : 'Vuelva a intentar después de ${TimeOfDay.fromDateTime(error.retryAt!.toLocal()).format(context)}.',
+          TrufiBolErrorKind.notFound => 'Ticket no encontrado.',
+          TrufiBolErrorKind.unauthorized =>
+            'El buzón no está disponible por el momento.',
+          TrufiBolErrorKind.invalidRequest => 'Revise los datos ingresados.',
+          _ => 'No fue posible completar la operación.',
+        };
 
   Widget _field(
     TextEditingController controller,
