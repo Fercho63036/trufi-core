@@ -1,4 +1,5 @@
 import 'package:async/async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:trufi_core_interfaces/trufi_core_interfaces.dart';
@@ -58,6 +59,47 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
   final routing.ServiceHoursLookup? _serviceHoursLookup;
 
   CancelableOperation<routing.Plan>? _currentFetchOperation;
+  int _generation = 0;
+  int? _activeGeneration;
+  int _fromMutation = 0;
+  int _toMutation = 0;
+  Future<void> _persistenceTail = Future<void>.value();
+  routing.Plan? _persistedPlan;
+  routing.Itinerary? _persistedSelection;
+
+  bool _isCurrent(int generation) => !isClosed && generation == _generation;
+
+  int _invalidateRequest() {
+    final generation = ++_generation;
+    if (_activeGeneration case final previous?) {
+      debugPrint(
+        'RoutePlanner: replacing generation $previous with $generation',
+      );
+      _activeGeneration = null;
+    }
+    final operation = _currentFetchOperation;
+    _currentFetchOperation = null;
+    if (operation != null) {
+      // Cancellation discards the continuation. It does not stop a synchronous
+      // planner that is already calculating.
+      operation.cancel();
+    }
+    return generation;
+  }
+
+  Future<void> _serializePersistence(Future<void> Function() action) {
+    final result = _persistenceTail.then((_) => action());
+    _persistenceTail = result.then(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> _restoreAcceptedPersistence() async {
+    await _repository.savePlan(_persistedPlan);
+    await _repository.saveSelectedItinerary(_persistedSelection);
+  }
 
   RoutePlannerCubit({
     HomeScreenRepository? repository,
@@ -113,12 +155,17 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
 
   /// Initialize and load saved state.
   Future<void> initialize() async {
+    final generation = _generation;
     await _repository.initialize();
 
     final fromPlace = await _repository.getFromPlace();
     final toPlace = await _repository.getToPlace();
     final plan = await _repository.getPlan();
     var selectedItinerary = await _repository.getSelectedItinerary();
+    if (!_isCurrent(generation)) return;
+
+    _persistedPlan = plan;
+    _persistedSelection = selectedItinerary;
 
     final shapedPlan = plan != null ? _groupPlanItineraries(plan) : null;
     // A plan saved by an older version may carry a selection the vehicle
@@ -143,35 +190,66 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
 
   /// Set the origin location.
   Future<void> setFromPlace(TrufiLocation fromPlace) async {
+    final mutation = ++_fromMutation;
+    final changed = state.fromPlace != fromPlace;
+    if (changed) _invalidateRequest();
     await _repository.saveFromPlace(fromPlace);
-    emit(state.copyWith(fromPlace: fromPlace));
+    if (isClosed || mutation != _fromMutation) return;
+    emit(
+      state.copyWith(fromPlace: fromPlace, isLoading: changed ? false : null),
+    );
   }
 
   /// Set the destination location.
   Future<void> setToPlace(TrufiLocation toPlace) async {
+    final mutation = ++_toMutation;
+    final changed = state.toPlace != toPlace;
+    if (changed) _invalidateRequest();
     await _repository.saveToPlace(toPlace);
-    emit(state.copyWith(toPlace: toPlace));
+    if (isClosed || mutation != _toMutation) return;
+    emit(state.copyWith(toPlace: toPlace, isLoading: changed ? false : null));
   }
 
   /// Reset the origin location.
   Future<void> resetFromPlace() async {
+    final mutation = ++_fromMutation;
+    _invalidateRequest();
     await _repository.saveFromPlace(null);
-    emit(state.copyWithNullable(fromPlace: const Optional(null)));
+    if (!isClosed && mutation == _fromMutation) {
+      emit(
+        state.copyWithNullable(
+          fromPlace: const Optional(null),
+          isLoading: false,
+        ),
+      );
+    }
   }
 
   /// Reset the destination location.
   Future<void> resetToPlace() async {
+    final mutation = ++_toMutation;
+    _invalidateRequest();
     await _repository.saveToPlace(null);
-    emit(state.copyWithNullable(toPlace: const Optional(null)));
+    if (!isClosed && mutation == _toMutation) {
+      emit(
+        state.copyWithNullable(toPlace: const Optional(null), isLoading: false),
+      );
+    }
   }
 
   /// Clear the current plan and selected itinerary.
   Future<void> clearPlan() async {
-    await _cancelCurrentFetch();
-    await _repository.savePlan(null);
-    await _repository.saveSelectedItinerary(null);
+    final generation = _invalidateRequest();
+    await _serializePersistence(() async {
+      await _repository.savePlan(null);
+      await _repository.saveSelectedItinerary(null);
+      _persistedPlan = null;
+      _persistedSelection = null;
+    });
+    if (!_isCurrent(generation)) return;
     emit(
       state.copyWithNullable(
+        isLoading: false,
         plan: const Optional(null),
         selectedItinerary: const Optional(null),
         error: const Optional(null),
@@ -181,39 +259,72 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
 
   /// Swap origin and destination.
   Future<void> swapLocations() async {
+    ++_fromMutation;
+    ++_toMutation;
+    _invalidateRequest();
     final newFromPlace = state.toPlace;
     final newToPlace = state.fromPlace;
 
     await _repository.saveFromPlace(newFromPlace);
     await _repository.saveToPlace(newToPlace);
 
-    emit(state.copyWith(fromPlace: newFromPlace, toPlace: newToPlace));
+    if (!isClosed) {
+      emit(
+        state.copyWith(
+          fromPlace: newFromPlace,
+          toPlace: newToPlace,
+          isLoading: false,
+        ),
+      );
+    }
   }
 
   /// Reset all state.
   Future<void> reset() async {
-    await _cancelCurrentFetch();
-    await _repository.clear();
-    emit(const RoutePlannerState());
+    ++_fromMutation;
+    ++_toMutation;
+    final generation = _invalidateRequest();
+    await _serializePersistence(() async {
+      await _repository.clear();
+      _persistedPlan = null;
+      _persistedSelection = null;
+    });
+    if (_isCurrent(generation)) emit(const RoutePlannerState());
   }
 
   /// Set the time mode (leave now, depart at, arrive by).
   void setTimeMode(TimeMode mode) {
-    emit(state.copyWith(timeMode: mode));
+    final changed = state.timeMode != mode;
+    if (changed) _invalidateRequest();
+    emit(state.copyWith(timeMode: mode, isLoading: changed ? false : null));
   }
 
   /// Set the departure/arrival date and time.
   void setDateTime(DateTime? dateTime) {
-    emit(state.copyWithNullable(dateTime: Optional(dateTime)));
+    final changed = state.dateTime != dateTime;
+    if (changed) _invalidateRequest();
+    emit(
+      state.copyWithNullable(
+        dateTime: Optional(dateTime),
+        isLoading: changed ? false : null,
+      ),
+    );
   }
 
   /// Fetch route plan.
   Future<void> fetchPlan({int? selectedItineraryIndex}) async {
     if (state.fromPlace == null || state.toPlace == null) return;
 
-    if (state.fromPlace!.latLng.distanceTo(state.toPlace!.latLng) <
-        minPlanningDistanceMeters) {
-      await _cancelCurrentFetch();
+    final generation = _invalidateRequest();
+    final from = state.fromPlace!;
+    final to = state.toPlace!;
+    final locale = _locale;
+    final timeMode = state.timeMode;
+    final chosenDateTime = state.dateTime;
+    _activeGeneration = generation;
+    debugPrint('RoutePlanner: starting generation $generation');
+
+    if (from.latLng.distanceTo(to.latLng) < minPlanningDistanceMeters) {
       emit(
         state.copyWithNullable(
           isLoading: false,
@@ -222,10 +333,10 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
           error: Optional(tooCloseErrorKey),
         ),
       );
+      _activeGeneration = null;
+      debugPrint('RoutePlanner: generation $generation too close');
       return;
     }
-
-    await _cancelCurrentFetch();
 
     emit(
       state.copyWithNullable(
@@ -264,39 +375,45 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
       );
       arriveBy = false;
     } else {
-      switch (state.timeMode) {
+      switch (timeMode) {
         case TimeMode.leaveNow:
           effectiveDateTime = now;
           arriveBy = false;
         case TimeMode.departAt:
-          effectiveDateTime = state.dateTime ?? now;
+          effectiveDateTime = chosenDateTime ?? now;
           arriveBy = false;
         case TimeMode.arriveBy:
-          effectiveDateTime = state.dateTime ?? now;
+          effectiveDateTime = chosenDateTime ?? now;
           arriveBy = true;
       }
     }
 
     try {
-      _currentFetchOperation = CancelableOperation.fromFuture(
+      final operation = CancelableOperation<routing.Plan>.fromFuture(
         _requestService.fetchPlan(
-          from: state.fromPlace!,
-          to: state.toPlace!,
-          locale: _locale,
+          from: from,
+          to: to,
+          locale: locale,
           dateTime: effectiveDateTime,
           arriveBy: arriveBy,
         ),
       );
+      _currentFetchOperation = operation;
 
-      final rawPlan = await _currentFetchOperation?.valueOrCancellation();
+      final rawPlan = await operation.valueOrCancellation();
+      if (!_isCurrent(generation)) return;
+      _currentFetchOperation = null;
 
       if (rawPlan == null) {
-        // Operation was cancelled
+        emit(state.copyWith(isLoading: false));
+        _activeGeneration = null;
         return;
       }
 
       if (!rawPlan.hasItineraries) {
         emit(state.copyWith(isLoading: false, error: noRoutesErrorKey));
+        _activeGeneration = null;
+        debugPrint('RoutePlanner: generation $generation has no routes');
         return;
       }
 
@@ -308,8 +425,22 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
       final selectedItinerary =
           plan.itineraries![index < plan.itineraries!.length ? index : 0];
 
-      await _repository.savePlan(plan);
-      await _repository.saveSelectedItinerary(selectedItinerary);
+      await _serializePersistence(() async {
+        if (!_isCurrent(generation)) return;
+        await _repository.savePlan(plan);
+        if (!_isCurrent(generation)) {
+          await _restoreAcceptedPersistence();
+          return;
+        }
+        await _repository.saveSelectedItinerary(selectedItinerary);
+        if (!_isCurrent(generation)) {
+          await _restoreAcceptedPersistence();
+          return;
+        }
+        _persistedPlan = plan;
+        _persistedSelection = selectedItinerary;
+      });
+      if (!_isCurrent(generation)) return;
 
       emit(
         state.copyWith(
@@ -318,7 +449,11 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
           isLoading: false,
         ),
       );
+      _activeGeneration = null;
+      debugPrint('RoutePlanner: generation $generation completed');
     } catch (e) {
+      if (!_isCurrent(generation)) return;
+      _currentFetchOperation = null;
       emit(
         state.copyWith(
           isLoading: false,
@@ -329,23 +464,36 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
               : genericErrorKey,
         ),
       );
+      _activeGeneration = null;
+      debugPrint('RoutePlanner: generation $generation failed');
     }
   }
 
   /// Select an itinerary from the plan.
   Future<void> selectItinerary(routing.Itinerary itinerary) async {
-    await _repository.saveSelectedItinerary(itinerary);
-    emit(state.copyWith(selectedItinerary: itinerary));
-  }
-
-  Future<void> _cancelCurrentFetch() async {
-    await _currentFetchOperation?.cancel();
-    _currentFetchOperation = null;
+    final generation = _generation;
+    if (!_isCurrent(generation) ||
+        state.isLoading ||
+        !(state.plan?.itineraries?.contains(itinerary) ?? false)) {
+      return;
+    }
+    await _serializePersistence(() async {
+      if (!_isCurrent(generation) || state.isLoading) return;
+      await _repository.saveSelectedItinerary(itinerary);
+      if (!_isCurrent(generation)) {
+        await _restoreAcceptedPersistence();
+        return;
+      }
+      _persistedSelection = itinerary;
+    });
+    if (_isCurrent(generation) && !state.isLoading) {
+      emit(state.copyWith(selectedItinerary: itinerary));
+    }
   }
 
   @override
   Future<void> close() async {
-    await _cancelCurrentFetch();
+    _invalidateRequest();
     return super.close();
   }
 }
