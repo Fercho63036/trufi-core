@@ -10,6 +10,32 @@ import '../parser/gtfs_parser.dart';
 import '../services/gtfs_routing_service.dart';
 import 'planner_routing_client.dart';
 
+/// Parameters sent to a local route executor. They do not include GTFS data.
+class LocalRouteQuery {
+  final LatLng origin;
+  final LatLng destination;
+  final double maxWalkDistance;
+  final int maxResults;
+  final int maxStopCandidates;
+  final int maxTransfers;
+  final bool directsHideTransfers;
+
+  const LocalRouteQuery({
+    required this.origin,
+    required this.destination,
+    required this.maxWalkDistance,
+    required this.maxResults,
+    required this.maxStopCandidates,
+    required this.maxTransfers,
+    required this.directsHideTransfers,
+  });
+}
+
+/// Optional route calculation backend for a loaded local client.
+abstract class LocalRouteExecutor {
+  Future<List<RoutingPath>> findRoutes(LocalRouteQuery query);
+}
+
 /// Local routing client that uses in-memory GTFS data.
 ///
 /// Used on mobile platforms where GTFS data is loaded from an asset file.
@@ -20,6 +46,13 @@ class LocalPlannerClient implements PlannerRoutingClient {
   GtfsSpatialIndex? _spatialIndex;
   GtfsRouteIndex? _routeIndex;
   GtfsRoutingService? _routingService;
+  LocalRouteExecutor? _routeExecutor;
+
+  /// Use a persistent native worker for route searches. Auxiliary queries
+  /// continue to use the data and indices in this isolate.
+  void setRouteExecutor(LocalRouteExecutor? executor) {
+    _routeExecutor = executor;
+  }
 
   /// Straight-line radius within which two distinct stops form a transfer
   /// point (see [GtfsRouteIndex.transferRadiusMeters]). Used by
@@ -106,6 +139,20 @@ class LocalPlannerClient implements PlannerRoutingClient {
     bool directsHideTransfers = true,
   }) async {
     if (_routingService == null) return [];
+    final executor = _routeExecutor;
+    if (executor != null) {
+      return executor.findRoutes(
+        LocalRouteQuery(
+          origin: origin,
+          destination: destination,
+          maxWalkDistance: maxWalkDistance,
+          maxResults: maxResults,
+          maxStopCandidates: maxStopCandidates,
+          maxTransfers: maxTransfers,
+          directsHideTransfers: directsHideTransfers,
+        ),
+      );
+    }
     return _routingService!.findRoutes(
       origin: origin,
       destination: destination,
@@ -197,6 +244,7 @@ class LocalPlannerClient implements PlannerRoutingClient {
 
   /// Clear all loaded data.
   void clear() {
+    _routeExecutor = null;
     _data = null;
     _spatialIndex = null;
     _routeIndex = null;

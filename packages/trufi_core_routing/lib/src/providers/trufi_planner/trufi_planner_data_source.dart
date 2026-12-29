@@ -9,118 +9,15 @@ import 'package:trufi_core_planner/trufi_core_planner.dart';
 import '../../models/service_hours.dart';
 import '../../models/service_hours_lookup.dart';
 import 'planner_index_store.dart';
+import 'planner_index_loader.dart';
+import 'planner_route_worker.dart';
 import 'trufi_planner_config.dart';
+
+export 'planner_index_loader.dart'
+    show PlannerIndexLoadInfo, PlannerIndexSource;
 
 /// Status of the data source.
 enum TrufiPlannerDataStatus { unloaded, loading, loaded, error }
-
-/// Where the last local preload got its planner index from (#993).
-enum PlannerIndexSource {
-  /// Parsed the GTFS and built every index (first start, changed feed,
-  /// unreadable or stale snapshot, or persistence disabled).
-  built,
-
-  /// Restored the snapshot written by an earlier start.
-  cache,
-}
-
-/// Diagnostics of the last local preload — what the one-line log prints
-/// and what tests assert on.
-class PlannerIndexLoadInfo {
-  final PlannerIndexSource source;
-
-  /// Content fingerprint of the GTFS asset (the cache key).
-  final String fingerprint;
-
-  /// Wall-clock milliseconds inside the loading isolate.
-  final int totalMs;
-
-  /// [PlannerIndexBundle.build] split; null when loaded from the cache.
-  final PlannerBuildTimings? buildTimings;
-
-  /// Reading the snapshot file; 0 when there was none to read.
-  final int readMs;
-
-  /// Decoding the snapshot; 0 when none was decoded.
-  final int decodeMs;
-
-  /// Encoding the fresh build for the cache; 0 when nothing was encoded.
-  final int encodeMs;
-
-  /// Size of the snapshot read or written, bytes; 0 when neither happened.
-  final int snapshotBytes;
-
-  /// Why an existing snapshot was not used (stale fingerprint, other
-  /// version, corrupt…); null when there was none or it was used.
-  final String? rejectedBecause;
-
-  const PlannerIndexLoadInfo({
-    required this.source,
-    required this.fingerprint,
-    required this.totalMs,
-    this.buildTimings,
-    this.readMs = 0,
-    this.decodeMs = 0,
-    this.encodeMs = 0,
-    this.snapshotBytes = 0,
-    this.rejectedBecause,
-  });
-
-  String get _mb => (snapshotBytes / 1e6).toStringAsFixed(1);
-
-  @override
-  String toString() {
-    switch (source) {
-      case PlannerIndexSource.cache:
-        return 'planner index loaded from cache in ${totalMs}ms '
-            '(read ${readMs}ms, decode ${decodeMs}ms; snapshot $_mb MB, '
-            'fingerprint $fingerprint)';
-      case PlannerIndexSource.built:
-        final why = rejectedBecause == null
-            ? ''
-            : '; cache rejected: $rejectedBecause';
-        final cached = snapshotBytes == 0
-            ? ''
-            : '; snapshot $_mb MB encoded in ${encodeMs}ms';
-        return 'planner index built in ${totalMs}ms '
-            '($buildTimings$cached$why; fingerprint $fingerprint)';
-    }
-  }
-}
-
-/// Input for [_loadOrBuildInIsolate] (for isolate communication).
-class _GtfsLoadRequest {
-  final Uint8List bytes;
-  final double transferRadiusMeters;
-  final int sameNameRouteLimit;
-
-  /// Snapshot file to read and, after a build, to refresh; null disables
-  /// persistence (config opt-out, web, or no cache directory).
-  final String? snapshotPath;
-
-  const _GtfsLoadRequest({
-    required this.bytes,
-    required this.transferRadiusMeters,
-    required this.sameNameRouteLimit,
-    required this.snapshotPath,
-  });
-}
-
-/// Result of loading GTFS data with indices (for isolate communication).
-class _GtfsLoadResult {
-  final PlannerIndexBundle bundle;
-  final PlannerIndexLoadInfo info;
-
-  /// Fresh snapshot to write to [_GtfsLoadRequest.snapshotPath]; null when
-  /// the index came from the cache or is not persisted.
-  final Uint8List? snapshot;
-
-  const _GtfsLoadResult({
-    required this.bundle,
-    required this.info,
-    this.snapshot,
-  });
-}
 
 /// Data source for TrufiPlannerProvider.
 ///
@@ -139,6 +36,8 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
   Completer<void>? _preloadCompleter;
   PlannerIndexLoadInfo? _lastIndexLoad;
   Future<void>? _pendingSnapshotWrite;
+  PlannerRouteWorker? _worker;
+  int _lifecycle = 0;
 
   TrufiPlannerDataSource({required this.config}) {
     if (config.isRemote) {
@@ -262,6 +161,9 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
     _status = TrufiPlannerDataStatus.loading;
     _errorMessage = null;
     _preloadCompleter = Completer<void>();
+    final completer = _preloadCompleter!;
+    completer.future.ignore();
+    final lifecycle = _lifecycle;
 
     try {
       if (config.isLocal) {
@@ -270,15 +172,23 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
         await _preloadRemote();
       }
 
+      if (lifecycle != _lifecycle) {
+        throw StateError('Planner preload was invalidated');
+      }
+
       _status = TrufiPlannerDataStatus.loaded;
-      _preloadCompleter!.complete();
+      completer.complete();
     } catch (e, st) {
       debugPrint('TrufiPlannerDataSource: Error loading: $e');
       debugPrint('$st');
-      _errorMessage = e.toString();
-      _status = TrufiPlannerDataStatus.error;
-      _preloadCompleter!.completeError(e, st);
+      if (lifecycle == _lifecycle) {
+        _errorMessage = e.toString();
+        _status = TrufiPlannerDataStatus.error;
+      }
+      completer.completeError(e, st);
     }
+    // Remote preload keeps its established status-based error contract.
+    if (config.isLocal) return completer.future;
   }
 
   Future<void> _preloadLocal() async {
@@ -287,36 +197,17 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
     );
     final sw = Stopwatch()..start();
 
-    final bytes = await rootBundle.load(config.gtfsAsset!);
-    final assetData = bytes.buffer.asUint8List(
-      bytes.offsetInBytes,
-      bytes.lengthInBytes,
-    );
-
-    // The snapshot lives in the app's cache directory (#993). Resolving the
-    // path is a platform-channel call, so it happens here on the root
-    // isolate and travels to the worker as a plain string.
-    String? snapshotPath;
-    if (config.persistIndex) {
-      try {
-        snapshotPath = await plannerIndexCachePath(config.gtfsAsset!);
-      } catch (e) {
-        debugPrint(
-          'TrufiPlannerDataSource: no cache directory for the planner '
-          'index ($e); building without persistence',
-        );
-      }
+    final PlannerGtfsLoadResult result;
+    if (kIsWeb) {
+      result = await compute(loadOrBuildPlannerIndex, await _loadRequest());
+    } else {
+      final worker = PlannerRouteWorker(
+        createLoadRequest: _loadRequest,
+        fallbackVehicleSpeedKmh: config.fallbackVehicleSpeedKmh,
+      );
+      _worker = worker;
+      result = await worker.start();
     }
-
-    final result = await compute(
-      _loadOrBuildInIsolate,
-      _GtfsLoadRequest(
-        bytes: assetData,
-        transferRadiusMeters: config.transferRadiusMeters,
-        sameNameRouteLimit: config.sameNameRouteLimit,
-        snapshotPath: snapshotPath,
-      ),
-    );
 
     final bundle = result.bundle;
     _localData = bundle.data;
@@ -329,6 +220,7 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
       spatialIndex: bundle.spatialIndex,
       routeIndex: bundle.routeIndex,
     );
+    if (!kIsWeb) localClient.setRouteExecutor(_worker);
 
     sw.stop();
     debugPrint(
@@ -340,9 +232,42 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
     // is asynchronous file I/O and its failure only costs the next start a
     // rebuild.
     final snapshot = result.snapshot;
+    final snapshotPath = _snapshotPath;
     if (snapshot != null && snapshotPath != null) {
       _pendingSnapshotWrite = _writeSnapshot(snapshotPath, snapshot);
     }
+  }
+
+  String? _snapshotPath;
+
+  Future<PlannerGtfsLoadRequest> _loadRequest() async {
+    final lifecycle = _lifecycle;
+    final bytes = await rootBundle.load(config.gtfsAsset!);
+    final assetData = bytes.buffer.asUint8List(
+      bytes.offsetInBytes,
+      bytes.lengthInBytes,
+    );
+    String? snapshotPath;
+    if (config.persistIndex) {
+      try {
+        snapshotPath = await plannerIndexCachePath(config.gtfsAsset!);
+      } catch (e) {
+        debugPrint(
+          'TrufiPlannerDataSource: no cache directory for the planner '
+          'index ($e); building without persistence',
+        );
+      }
+    }
+    if (lifecycle != _lifecycle) {
+      throw StateError('Planner load was invalidated');
+    }
+    _snapshotPath = snapshotPath;
+    return PlannerGtfsLoadRequest(
+      bytes: assetData,
+      transferRadiusMeters: config.transferRadiusMeters,
+      sameNameRouteLimit: config.sameNameRouteLimit,
+      snapshotPath: snapshotPath,
+    );
   }
 
   Future<void> _writeSnapshot(String path, Uint8List snapshot) async {
@@ -366,80 +291,6 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
     debugPrint('TrufiPlannerDataSource: Connecting to ${config.serverUrl}');
     await _client.initialize();
     debugPrint('TrufiPlannerDataSource: Remote server ready');
-  }
-
-  /// Worker-isolate body: restore the snapshot when it matches this GTFS
-  /// and these knobs, otherwise parse + build (and encode the result so the
-  /// root isolate can persist it). Never throws because of the cache.
-  static _GtfsLoadResult _loadOrBuildInIsolate(_GtfsLoadRequest request) {
-    final sw = Stopwatch()..start();
-    final fingerprint = PlannerIndexCodec.fingerprint(request.bytes);
-    final path = request.snapshotPath;
-
-    var readMs = 0;
-    String? rejectedBecause;
-    if (path != null) {
-      final readSw = Stopwatch()..start();
-      final snapshot = readPlannerIndexSync(path);
-      readMs = readSw.elapsedMilliseconds;
-      if (snapshot != null) {
-        final decodeSw = Stopwatch()..start();
-        final bundle = PlannerIndexCodec.decode(
-          snapshot,
-          fingerprint: fingerprint,
-          transferRadiusMeters: request.transferRadiusMeters,
-          sameNameRouteLimit: request.sameNameRouteLimit,
-          onReject: (reason) => rejectedBecause = reason,
-        );
-        if (bundle != null) {
-          return _GtfsLoadResult(
-            bundle: bundle,
-            info: PlannerIndexLoadInfo(
-              source: PlannerIndexSource.cache,
-              fingerprint: fingerprint,
-              totalMs: sw.elapsedMilliseconds,
-              readMs: readMs,
-              decodeMs: decodeSw.elapsedMilliseconds,
-              snapshotBytes: snapshot.length,
-            ),
-          );
-        }
-      }
-    }
-
-    final bundle = PlannerIndexBundle.build(
-      request.bytes,
-      transferRadiusMeters: request.transferRadiusMeters,
-      sameNameRouteLimit: request.sameNameRouteLimit,
-    );
-
-    Uint8List? snapshot;
-    var encodeMs = 0;
-    if (path != null) {
-      final encodeSw = Stopwatch()..start();
-      try {
-        snapshot = PlannerIndexCodec.encode(bundle, fingerprint: fingerprint);
-      } on PlannerIndexEncodeException catch (e) {
-        // Not representable — keep the in-memory build, skip the cache.
-        rejectedBecause = 'not cacheable: ${e.message}';
-      }
-      encodeMs = encodeSw.elapsedMilliseconds;
-    }
-
-    return _GtfsLoadResult(
-      bundle: bundle,
-      snapshot: snapshot,
-      info: PlannerIndexLoadInfo(
-        source: PlannerIndexSource.built,
-        fingerprint: fingerprint,
-        totalMs: sw.elapsedMilliseconds,
-        buildTimings: bundle.buildTimings,
-        readMs: readMs,
-        encodeMs: encodeMs,
-        snapshotBytes: snapshot?.length ?? 0,
-        rejectedBecause: rejectedBecause,
-      ),
-    );
   }
 
   // === Convenience methods ===
@@ -482,6 +333,9 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
 
   /// Clear all loaded data.
   void clear() {
+    ++_lifecycle;
+    _worker?.close();
+    _worker = null;
     final client = _client;
     if (client is LocalPlannerClient) {
       client.clear();
@@ -492,5 +346,7 @@ class TrufiPlannerDataSource implements ServiceHoursLookup {
     _errorMessage = null;
     _lastIndexLoad = null;
     _pendingSnapshotWrite = null;
+    _snapshotPath = null;
+    _preloadCompleter = null;
   }
 }

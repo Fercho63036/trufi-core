@@ -311,6 +311,38 @@ void main() {
     expect(source.status, TrufiPlannerDataStatus.unloaded);
   });
 
+  test(
+    'clear() fails pending worker queries and a later preload works',
+    () async {
+      final source = await preload();
+      final pending = source.client.findRoutes(
+        origin: const LatLng(15.29408, 44.26392),
+        destination: const LatLng(15.33736, 44.19833),
+        maxWalkDistance: 1500,
+      );
+      source.clear();
+      await expectLater(
+        pending.timeout(const Duration(seconds: 5)),
+        throwsStateError,
+      );
+      await source.preload();
+      expect(source.isLoaded, isTrue);
+      expect((await plan(source)).where((s) => s.isNotEmpty), hasLength(4));
+      source.clear();
+    },
+  );
+
+  test('clear() invalidates an initialization still in progress', () async {
+    final source = TrufiPlannerDataSource(
+      config: const TrufiPlannerConfig.local(gtfsAsset: asset),
+    );
+    final loading = source.preload();
+    source.clear();
+    await expectLater(loading, throwsStateError);
+    expect(source.status, TrufiPlannerDataStatus.unloaded);
+    expect(source.lastIndexLoad, isNull);
+  });
+
   test('the planner is ready before the snapshot write starts, and the write '
       'goes through a temp file renamed into place', () async {
     // Hold the write between "temp file complete" and "rename": the
