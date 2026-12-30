@@ -101,6 +101,28 @@ void main() {
     expect(cubit.state.isLoading, isFalse);
   });
 
+  test('A→B→A: only the latest A can update the saved selection', () async {
+    final service = _DelayedService();
+    final repository = _DelayedRepository();
+    final cubit = await _ready(service, repository);
+    addTearDown(cubit.close);
+    final first = cubit.fetchPlan();
+    await cubit.swapLocations();
+    final second = cubit.fetchPlan();
+    await cubit.swapLocations();
+    final latest = cubit.fetchPlan();
+    final accepted = _plan('latest A');
+    service.requests[2].answer.complete(accepted);
+    await latest;
+    service.requests[1].answer.complete(_plan('B'));
+    service.requests[0].answer.complete(_plan('old A'));
+    await Future.wait([first, second]);
+    expect(repository.plan?.itineraries, orderedEquals(accepted.itineraries!));
+    expect(repository.selected, same(accepted.itineraries!.first));
+    expect(cubit.state.selectedItinerary, same(accepted.itineraries!.first));
+    expect(repository.planWrites, hasLength(1));
+  });
+
   test('B→A: captured locations survive a swap and a late error', () async {
     final service = _DelayedService();
     final cubit = await _ready(service, MemoryHomeRepository());

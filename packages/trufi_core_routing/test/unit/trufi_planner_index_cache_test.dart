@@ -190,6 +190,45 @@ void main() {
     },
   );
 
+  test(
+    'repeated routes use the current time and location descriptions',
+    () async {
+      final provider = TrufiPlannerProvider(
+        config: const TrufiPlannerConfig.local(
+          gtfsAsset: asset,
+          maxWalkingDistance: 1500,
+          persistIndex: false,
+        ),
+      );
+      Future<Plan> request(DateTime time, String label) => provider.fetchPlan(
+        from: RoutingLocation(
+          position: const LatLng(15.29408, 44.26392),
+          description: 'From $label',
+        ),
+        to: RoutingLocation(
+          position: const LatLng(15.33736, 44.19833),
+          description: 'To $label',
+        ),
+        dateTime: time,
+      );
+      final firstTime = DateTime(2026, 12, 30, 8);
+      final nextTime = DateTime(2026, 12, 31, 16);
+      final first = await request(firstTime, 'A');
+      final next = await request(nextTime, 'B');
+      expect(first.itineraries, isNotEmpty);
+      expect(next.itineraries, hasLength(first.itineraries!.length));
+      expect(first.itineraries!.first.startTime, firstTime);
+      expect(next.itineraries!.first.startTime, nextTime);
+      expect(next.from?.name, 'From B');
+      expect(next.to?.name, 'To B');
+      expect(first.from?.name, 'From A');
+      expect(
+        next.itineraries!.first.duration,
+        first.itineraries!.first.duration,
+      );
+    },
+  );
+
   test('a changed GTFS asset is detected and the snapshot replaced', () async {
     final first = await preload();
     final before = snapshotFile().lengthSync();

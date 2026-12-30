@@ -10,6 +10,18 @@ import '../parser/gtfs_parser.dart';
 import '../services/gtfs_routing_service.dart';
 import 'planner_routing_client.dart';
 
+typedef _RouteQuery = ({
+  double originLat,
+  double originLon,
+  double destinationLat,
+  double destinationLon,
+  double maxWalkDistance,
+  int maxResults,
+  int maxStopCandidates,
+  int maxTransfers,
+  bool directsHideTransfers,
+});
+
 /// Local routing client that uses in-memory GTFS data.
 ///
 /// Used on mobile platforms where GTFS data is loaded from an asset file.
@@ -20,6 +32,12 @@ class LocalPlannerClient implements PlannerRoutingClient {
   GtfsSpatialIndex? _spatialIndex;
   GtfsRouteIndex? _routeIndex;
   GtfsRoutingService? _routingService;
+
+  // Keep recent alternatives for A → B → A, but bound large geometries too.
+  static const _maxQueries = 8;
+  static const _maxPoints = 50000;
+  final _recent = <_RouteQuery, _RouteResult>{};
+  int _pointCount = 0;
 
   /// Straight-line radius within which two distinct stops form a transfer
   /// point (see [GtfsRouteIndex.transferRadiusMeters]). Used by
@@ -45,19 +63,18 @@ class LocalPlannerClient implements PlannerRoutingClient {
 
   /// Load from raw GTFS ZIP bytes.
   void loadFromBytes(Uint8List bytes) {
-    _data = GtfsParser.parseFromBytes(bytes);
-    _spatialIndex = GtfsSpatialIndex(_data!.stops);
-    _routeIndex = GtfsRouteIndex(
-      _data!,
-      spatialIndex: _spatialIndex,
+    final data = GtfsParser.parseFromBytes(bytes);
+    final spatialIndex = GtfsSpatialIndex(data.stops);
+    final routeIndex = GtfsRouteIndex(
+      data,
+      spatialIndex: spatialIndex,
       transferRadiusMeters: transferRadiusMeters,
       sameNameRouteLimit: sameNameRouteLimit,
     );
-    _routingService = GtfsRoutingService(
-      data: _data!,
-      spatialIndex: _spatialIndex!,
-      routeIndex: _routeIndex!,
-      fallbackVehicleSpeedKmh: fallbackVehicleSpeedKmh,
+    loadFromParsed(
+      data: data,
+      spatialIndex: spatialIndex,
+      routeIndex: routeIndex,
     );
   }
 
@@ -67,15 +84,18 @@ class LocalPlannerClient implements PlannerRoutingClient {
     required GtfsSpatialIndex spatialIndex,
     required GtfsRouteIndex routeIndex,
   }) {
-    _data = data;
-    _spatialIndex = spatialIndex;
-    _routeIndex = routeIndex;
-    _routingService = GtfsRoutingService(
+    final service = GtfsRoutingService(
       data: data,
       spatialIndex: spatialIndex,
       routeIndex: routeIndex,
       fallbackVehicleSpeedKmh: fallbackVehicleSpeedKmh,
     );
+    // A new service defines a new feed and index configuration, even on A → B → A.
+    _clearQueries();
+    _data = data;
+    _spatialIndex = spatialIndex;
+    _routeIndex = routeIndex;
+    _routingService = service;
   }
 
   @override
@@ -105,8 +125,26 @@ class LocalPlannerClient implements PlannerRoutingClient {
     int maxTransfers = 1,
     bool directsHideTransfers = true,
   }) async {
-    if (_routingService == null) return [];
-    return _routingService!.findRoutes(
+    final service = _routingService;
+    if (service == null) return [];
+    final query = (
+      originLat: origin.latitude,
+      originLon: origin.longitude,
+      destinationLat: destination.latitude,
+      destinationLon: destination.longitude,
+      maxWalkDistance: maxWalkDistance,
+      maxResults: maxResults,
+      maxStopCandidates: maxStopCandidates,
+      maxTransfers: maxTransfers,
+      directsHideTransfers: directsHideTransfers,
+    );
+    final cached = _recent.remove(query);
+    if (cached != null) {
+      _recent[query] = cached;
+      return _copyPaths(cached.paths);
+    }
+
+    final paths = service.findRoutes(
       origin: origin,
       destination: destination,
       maxWalkDistance: maxWalkDistance,
@@ -121,6 +159,31 @@ class LocalPlannerClient implements PlannerRoutingClient {
       maxDirects: maxResults,
       maxTransferPaths: maxResults,
     );
+    if (paths.isEmpty) return paths;
+    // Engine patterns belong to the index. Never expose them to a caller,
+    // even on the first search or when the result exceeds the point budget.
+    _remember(query, paths);
+    return _copyPaths(paths);
+  }
+
+  void _remember(_RouteQuery query, List<RoutingPath> paths) {
+    var points = 0;
+    for (final path in paths) {
+      for (final segment in path.segments) {
+        points += segment.shapePoints.length;
+      }
+    }
+    if (points > _maxPoints) return;
+    while (_recent.length >= _maxQueries || _pointCount + points > _maxPoints) {
+      _pointCount -= _recent.remove(_recent.keys.first)!.points;
+    }
+    _recent[query] = _RouteResult(paths, points);
+    _pointCount += points;
+  }
+
+  void _clearQueries() {
+    _recent.clear();
+    _pointCount = 0;
   }
 
   @override
@@ -197,9 +260,68 @@ class LocalPlannerClient implements PlannerRoutingClient {
 
   /// Clear all loaded data.
   void clear() {
+    _clearQueries();
     _data = null;
     _spatialIndex = null;
     _routeIndex = null;
     _routingService = null;
   }
 }
+
+class _RouteResult {
+  final List<RoutingPath> paths;
+  final int points;
+
+  const _RouteResult(this.paths, this.points);
+}
+
+// Stops, routes and coordinates are immutable. Copy the mutable lists on both
+// sides of the cache, preserving pattern identity within a single result.
+List<RoutingPath> _copyPaths(List<RoutingPath> paths) {
+  final patterns = <RoutePattern, RoutePattern>{};
+  return [
+    for (final path in paths)
+      RoutingPath(
+        originWalkDistance: path.originWalkDistance,
+        originStop: path.originStop,
+        destinationStop: path.destinationStop,
+        destinationWalkDistance: path.destinationWalkDistance,
+        transferWalkDistance: path.transferWalkDistance,
+        score: path.score,
+        segments: [
+          for (final segment in path.segments)
+            RoutingSegment(
+              route: segment.route,
+              fromStop: segment.fromStop,
+              toStop: segment.toStop,
+              stopCount: segment.stopCount,
+              stops: List.of(segment.stops),
+              pattern: patterns.putIfAbsent(
+                segment.pattern,
+                () => _copyPattern(segment.pattern),
+              ),
+              scheduledDuration: segment.scheduledDuration,
+              shapePoints: List.of(segment.shapePoints),
+              transitDistance: segment.transitDistance,
+              fromIdx: segment.fromIdx,
+              toIdx: segment.toIdx,
+            ),
+        ],
+      ),
+  ];
+}
+
+RoutePattern _copyPattern(RoutePattern pattern) => RoutePattern(
+  routeId: pattern.routeId,
+  stopIds: List.of(pattern.stopIds),
+  headsign: pattern.headsign,
+  shapeId: pattern.shapeId,
+  id: pattern.id,
+  cumDist: List.of(pattern.cumDist),
+  arrivalOffsets: List.of(pattern.arrivalOffsets),
+  departureOffsets: List.of(pattern.departureOffsets),
+  minLat: pattern.minLat,
+  minLon: pattern.minLon,
+  maxLat: pattern.maxLat,
+  maxLon: pattern.maxLon,
+);
