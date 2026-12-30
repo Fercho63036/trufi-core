@@ -408,12 +408,12 @@ class GtfsRoutingService {
         maxTransfers: maxTransfers,
       );
       multi.sort((a, b) => a.score.compareTo(b.score));
-      return _dedupeByLine(
-        multi,
-      ).take(min(maxTransferPaths, maxResults)).map(_resolvePathStops).toList();
+      return _resolvePaths(
+        _dedupeByLine(multi).take(min(maxTransferPaths, maxResults)),
+      );
     }
 
-    return ordered.take(maxResults).map(_resolvePathStops).toList();
+    return _resolvePaths(ordered.take(maxResults));
   }
 
   /// Keeps only the best path per line combination of a score-sorted list.
@@ -1035,7 +1035,17 @@ class GtfsRoutingService {
 
   /// Resolve full GtfsStop objects and shape polylines for all segments.
   /// Called only on final top-N results for performance.
-  RoutingPath _resolvePathStops(RoutingPath path) {
+  List<RoutingPath> _resolvePaths(Iterable<RoutingPath> paths) {
+    // A transfer leg can occur in several itineraries. Keep the lookup local
+    // to this search and use indices to distinguish repeated stops on loops.
+    final shapes = <(RoutePattern, int, int), List<LatLng>>{};
+    return paths.map((path) => _resolvePathStops(path, shapes)).toList();
+  }
+
+  RoutingPath _resolvePathStops(
+    RoutingPath path,
+    Map<(RoutePattern, int, int), List<LatLng>> shapes,
+  ) {
     return RoutingPath(
       originWalkDistance: path.originWalkDistance,
       originStop: path.originStop,
@@ -1057,12 +1067,17 @@ class GtfsRoutingService {
               .whereType<GtfsStop>()
               .toList();
 
-          final shapePoints = _extractShapeForSegment(
-            seg.pattern.shapeId,
-            seg.fromStop,
-            seg.toStop,
-            stops,
-          );
+          final key = (seg.pattern, fromIdx, toIdx);
+          final cached = shapes[key];
+          final shapePoints = cached == null
+              ? _extractShapeForSegment(
+                  seg.pattern.shapeId,
+                  seg.fromStop,
+                  seg.toStop,
+                  stops,
+                )
+              : List<LatLng>.of(cached);
+          if (cached == null) shapes[key] = shapePoints;
 
           return RoutingSegment(
             route: seg.route,
