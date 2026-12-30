@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -167,9 +168,7 @@ class TrufiPlannerProvider extends IRoutingProvider {
     // Backend ranks transit paths by total distance and applies the
     // direct-vs-transfer bucket rule. Provider only handles walk-only
     // injection; otherwise we trust the backend order.
-    final itineraries = paths
-        .map((path) => convertToItinerary(path, from, to, dateTime))
-        .toList();
+    final itineraries = convertPathsToItineraries(paths, from, to, dateTime);
 
     final straightDistance = _haversineMeters(from.position, to.position);
     if (straightDistance <= _walkOnlyThresholdMeters) {
@@ -237,6 +236,24 @@ class TrufiPlannerProvider extends IRoutingProvider {
     return 2 * r * asin(sqrt(h));
   }
 
+  /// Only geometry calculations can be shared across alternatives. Each leg
+  /// keeps its own points, route details and timing.
+  @visibleForTesting
+  List<Itinerary> convertPathsToItineraries(
+    List<RoutingPath> paths,
+    RoutingLocation from,
+    RoutingLocation to,
+    DateTime startTime,
+  ) {
+    final geometries = config.isLocal && paths.length > 1
+        ? <(int, LatLng, LatLng), _SegmentGeometry>{}
+        : null;
+    return [
+      for (final path in paths)
+        _convertToItinerary(path, from, to, startTime, geometries),
+    ];
+  }
+
   /// Turns a planner [RoutingPath] into the UI's [Itinerary]: walk to the
   /// first stop, one transit leg per segment with a walk leg between two
   /// segments whenever the rider alights and boards at different stops,
@@ -247,6 +264,14 @@ class TrufiPlannerProvider extends IRoutingProvider {
     RoutingLocation from,
     RoutingLocation to,
     DateTime startTime,
+  ) => _convertToItinerary(path, from, to, startTime, null);
+
+  Itinerary _convertToItinerary(
+    RoutingPath path,
+    RoutingLocation from,
+    RoutingLocation to,
+    DateTime startTime,
+    Map<(int, LatLng, LatLng), _SegmentGeometry>? geometries,
   ) {
     final legs = <Leg>[];
     var currentTime = startTime;
@@ -334,6 +359,10 @@ class TrufiPlannerProvider extends IRoutingProvider {
       final points = segment.shapePoints.isNotEmpty
           ? segment.shapePoints
           : segment.stops.map((s) => s.position).toList();
+      final geometry = _segmentGeometry(
+        points,
+        segment.shapePoints.isEmpty ? null : geometries,
+      );
 
       final duration =
           segment.scheduledDuration ?? Duration(minutes: segment.stopCount * 2);
@@ -354,7 +383,7 @@ class TrufiPlannerProvider extends IRoutingProvider {
       legs.add(
         Leg(
           mode: _routeTypeToMode(segment.route.type).otpName,
-          distance: _estimateDistance(points),
+          distance: geometry.distance,
           duration: duration,
           transitLeg: true,
           fromPlace: Place(
@@ -369,7 +398,7 @@ class TrufiPlannerProvider extends IRoutingProvider {
             lon: segment.toStop.lon,
             stopId: segment.toStop.id,
           ),
-          encodedPoints: PolylineCodec.encode(points),
+          encodedPoints: geometry.encodedPoints,
           decodedPoints: points,
           startTime: currentTime,
           endTime: currentTime.add(duration),
@@ -777,6 +806,27 @@ class TrufiPlannerProvider extends IRoutingProvider {
     }
   }
 
+  _SegmentGeometry _segmentGeometry(
+    List<LatLng> points,
+    Map<(int, LatLng, LatLng), _SegmentGeometry>? geometries,
+  ) {
+    final key = geometries == null
+        ? null
+        : (points.length, points.first, points.last);
+    if (key != null) {
+      final cached = geometries![key];
+      // Routes with the same endpoints can take different roads.
+      if (cached != null && listEquals(cached.points, points)) return cached;
+    }
+    final result = (
+      points: points,
+      distance: _estimateDistance(points),
+      encodedPoints: PolylineCodec.encode(points),
+    );
+    if (key != null) geometries![key] = result;
+    return result;
+  }
+
   double _estimateDistance(List<LatLng> points) {
     if (points.length < 2) return 0;
     const distance = Distance();
@@ -801,6 +851,12 @@ class TrufiPlannerProvider extends IRoutingProvider {
     _dataSource.clear();
   }
 }
+
+typedef _SegmentGeometry = ({
+  List<LatLng> points,
+  double distance,
+  String encodedPoints,
+});
 
 /// Info card explaining what Trufi Planner is and why its results may differ
 /// from OTP-based engines. Shown in the routing settings sheet in place of
