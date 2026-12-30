@@ -345,13 +345,29 @@ class GtfsRoutingService {
     }
 
     final paths = <RoutingPath>[];
+    // The stop index lists each pattern once per stop. Building these lists
+    // in destination order preserves the original enumeration (including ties)
+    // while avoiding lookups for stops the pattern never serves.
+    final destinationsByPattern = <int, List<NearbyStop>>{};
+    for (final destination in destinationStops) {
+      for (final pattern in routeIndex.getPatternsAtStop(destination.stop.id)) {
+        destinationsByPattern
+            .putIfAbsent(pattern.id, () => [])
+            .add(destination);
+      }
+    }
 
     // Phase 1: Find direct routes (no transfers)
-    _findDirectRoutes(originStops, destinationStops, paths);
+    _findDirectRoutes(originStops, destinationsByPattern, paths);
 
     // Phase 2: Find routes with 1 transfer
-    if (maxTransfers >= 1) {
-      _findOneTransferRoutes(originStops, destinationStops, paths);
+    if (maxTransfers >= 1 && destinationsByPattern.isNotEmpty) {
+      _findOneTransferRoutes(
+        originStops,
+        destinationStops,
+        destinationsByPattern,
+        paths,
+      );
     }
 
     // Sort all paths by score (lower is better)
@@ -428,16 +444,18 @@ class GtfsRoutingService {
   /// in the same pattern (which encodes the correct travel direction).
   void _findDirectRoutes(
     List<NearbyStop> originStops,
-    List<NearbyStop> destinationStops,
+    Map<int, List<NearbyStop>> destinationsByPattern,
     List<RoutingPath> paths,
   ) {
     for (final originNearby in originStops) {
       final originPatterns = routeIndex.getPatternsAtStop(originNearby.stop.id);
       for (final pattern in originPatterns) {
+        final destinations = destinationsByPattern[pattern.id];
+        if (destinations == null) continue;
         final originIdx = pattern.indexOfStop(originNearby.stop.id);
         if (originIdx < 0) continue;
 
-        for (final destNearby in destinationStops) {
+        for (final destNearby in destinations) {
           final destIdx = pattern.indexOfStop(destNearby.stop.id);
           if (destIdx <= originIdx) continue;
 
@@ -477,8 +495,7 @@ class GtfsRoutingService {
   /// For each origin pattern that contains an origin stop, walk the
   /// precomputed connections (other-pattern transfer points) and check
   /// if any destination stop is reachable on the other pattern after the
-  /// transfer point. No per-query candidate map: transfer geometry is
-  /// fixed at index build time.
+  /// transfer point. Transfer geometry is fixed at index build time.
   ///
   /// A connection may alight and board at two different stops (walkable
   /// transfer, see [GtfsRouteIndex.transferRadiusMeters]): the second leg
@@ -488,20 +505,9 @@ class GtfsRoutingService {
   void _findOneTransferRoutes(
     List<NearbyStop> originStops,
     List<NearbyStop> destinationStops,
+    Map<int, List<NearbyStop>> destinationsByPattern,
     List<RoutingPath> paths,
   ) {
-    // Precompute which destination-side patterns are relevant for this query
-    // and which dest stops each carries. Acts as the pruning filter that the
-    // raw connection list lacks: most patterns crossing the origin don't
-    // serve any destination stop, so we skip them fast.
-    final relevantDestStops = <int, List<NearbyStop>>{};
-    for (final destNearby in destinationStops) {
-      for (final p in routeIndex.getPatternsAtStop(destNearby.stop.id)) {
-        relevantDestStops.putIfAbsent(p.id, () => []).add(destNearby);
-      }
-    }
-    if (relevantDestStops.isEmpty) return;
-
     // Bounding box around the destination's nearby stops. We use this to
     // discard transfer points that are obviously far from the destination
     // region. The threshold scales with the trip's straight-line distance
@@ -553,7 +559,7 @@ class GtfsRoutingService {
         for (var k = conns.firstIndexAfter(originIdx); k < conns.length; k++) {
           // Skip patterns that don't serve any destination stop.
           final otherPatternId = conns.otherPatternIdAt(k);
-          final destStopsOnOther = relevantDestStops[otherPatternId];
+          final destStopsOnOther = destinationsByPattern[otherPatternId];
           if (destStopsOnOther == null) continue;
 
           final alightIdx = conns.myStopIdxAt(k);
