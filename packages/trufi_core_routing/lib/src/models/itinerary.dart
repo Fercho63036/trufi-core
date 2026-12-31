@@ -49,6 +49,26 @@ class Itinerary extends Equatable {
   // exactly like the my-location dot (#930).
   static const _defaultTransitColors = ['7E57C2', 'E91E63', '4CAF50', 'FF9800'];
 
+  /// Before #1078 the stored fill could already be a palette color while
+  /// the text still belonged to the original feed fill. Its provenance was
+  /// not recorded, so use automatic contrast for ambiguous palette matches.
+  Itinerary normalizeLegacyColors() {
+    var transitIndex = 0;
+    final normalized = legs.map((leg) {
+      if (!leg.transitLeg) return leg;
+      final palette =
+          _defaultTransitColors[transitIndex++ % _defaultTransitColors.length];
+      final route = leg.route;
+      if (route == null ||
+          route.textColor == null ||
+          route.color?.toUpperCase() != palette) {
+        return leg;
+      }
+      return leg.copyWith(route: route.copyWith(clearTextColor: true));
+    }).toList();
+    return copyWith(legs: normalized);
+  }
+
   /// Creates an [Itinerary] from JSON.
   factory Itinerary.fromJson(
     Map<String, dynamic> json, {

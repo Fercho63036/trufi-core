@@ -6,6 +6,7 @@ import 'package:trufi_core_routing/trufi_core_routing.dart' as routing;
 import 'package:trufi_core_utils/trufi_core_utils.dart';
 
 import 'home_screen_repository.dart';
+import 'plan_persistence.dart';
 
 /// Default local implementation of [HomeScreenRepository].
 ///
@@ -15,13 +16,8 @@ import 'home_screen_repository.dart';
 class HomeScreenRepositoryImpl implements HomeScreenRepository {
   static const String _fromPlaceKey = 'trufi_home_from_place';
   static const String _toPlaceKey = 'trufi_home_to_place';
-  // #1078: _v2 because older entries keep the feed text colour next to a
-  // palette fill.
-  static const String _planKey = 'trufi_home_plan_v2';
-  static const String _selectedItineraryKey =
-      'trufi_home_selected_itinerary_v2';
-
   final StorageService _storage;
+  late final _plans = PlanPersistence(_storage);
   bool _isInitialized = false;
 
   HomeScreenRepositoryImpl({StorageService? storage})
@@ -102,47 +98,35 @@ class HomeScreenRepositoryImpl implements HomeScreenRepository {
     }
   }
 
-  @override
-  Future<routing.Plan?> getPlan() async {
+  Future<SavedPlan> readPlanAndSelection() async {
     _ensureInitialized();
     try {
-      final data = await _storage.read(_planKey);
-      if (data == null) return null;
-      return routing.Plan.fromJson(jsonDecode(data) as Map<String, dynamic>);
-    } catch (e) {
-      debugPrint('HomeScreenRepositoryImpl: Error getting plan: $e');
-      return null;
+      return await _plans.read();
+    } catch (_) {
+      debugPrint('HomeScreenRepositoryImpl: unable to read saved plan');
+      return (plan: null, selection: null);
     }
   }
 
   @override
-  Future<void> savePlan(routing.Plan? data) async {
-    _ensureInitialized();
-    try {
-      if (data == null) {
-        await _storage.delete(_planKey);
-      } else {
-        await _storage.write(_planKey, jsonEncode(data.toJson()));
-      }
-    } catch (e) {
-      debugPrint('HomeScreenRepositoryImpl: Error saving plan: $e');
-    }
-  }
+  Future<routing.Plan?> getPlan() async => (await readPlanAndSelection()).plan;
 
   @override
-  Future<routing.Itinerary?> getSelectedItinerary() async {
+  Future<routing.Itinerary?> getSelectedItinerary() async =>
+      (await readPlanAndSelection()).selection;
+
+  @override
+  Future<void> savePlan(routing.Plan? data) => savePlanAndSelection(data, null);
+
+  Future<void> savePlanAndSelection(
+    routing.Plan? plan,
+    routing.Itinerary? selection,
+  ) async {
     _ensureInitialized();
     try {
-      final data = await _storage.read(_selectedItineraryKey);
-      if (data == null) return null;
-      return routing.Itinerary.fromJson(
-        jsonDecode(data) as Map<String, dynamic>,
-      );
-    } catch (e) {
-      debugPrint(
-        'HomeScreenRepositoryImpl: Error getting selectedItinerary: $e',
-      );
-      return null;
+      await _plans.save(plan, selection);
+    } catch (_) {
+      debugPrint('HomeScreenRepositoryImpl: unable to save plan');
     }
   }
 
@@ -150,15 +134,9 @@ class HomeScreenRepositoryImpl implements HomeScreenRepository {
   Future<void> saveSelectedItinerary(routing.Itinerary? data) async {
     _ensureInitialized();
     try {
-      if (data == null) {
-        await _storage.delete(_selectedItineraryKey);
-      } else {
-        await _storage.write(_selectedItineraryKey, jsonEncode(data.toJson()));
-      }
-    } catch (e) {
-      debugPrint(
-        'HomeScreenRepositoryImpl: Error saving selectedItinerary: $e',
-      );
+      await _plans.saveSelection(data);
+    } catch (_) {
+      debugPrint('HomeScreenRepositoryImpl: unable to save selected itinerary');
     }
   }
 
@@ -166,12 +144,9 @@ class HomeScreenRepositoryImpl implements HomeScreenRepository {
   Future<void> clear() async {
     _ensureInitialized();
     try {
-      await _storage.delete(_fromPlaceKey);
-      await _storage.delete(_toPlaceKey);
-      await _storage.delete(_planKey);
-      await _storage.delete(_selectedItineraryKey);
-    } catch (e) {
-      debugPrint('HomeScreenRepositoryImpl: Error clearing: $e');
+      await _plans.save(null, null, reset: true);
+    } catch (_) {
+      debugPrint('HomeScreenRepositoryImpl: unable to clear saved state');
     }
   }
 }

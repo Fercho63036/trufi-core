@@ -28,6 +28,43 @@ const String tooCloseErrorKey = 'origin_destination_too_close';
 /// shown a "too close" message instead of a degenerate routing-engine result.
 const double minPlanningDistanceMeters = 100;
 
+// Route equality only considers id and gtfsId, both nullable. Match the
+// saved ride to a row in the filtered plan, including its actual path.
+routing.Itinerary? _matchSelection(
+  List<routing.Itinerary>? rows,
+  routing.Itinerary? saved,
+) {
+  if (saved == null || rows == null || rows.isEmpty) return null;
+  final savedLegs = saved.legs.map(_legIdentity).toList();
+  routing.Itinerary? match;
+  for (final row in rows) {
+    if (row.startTime != saved.startTime || row.endTime != saved.endTime) {
+      continue;
+    }
+    if (!listEquals(row.legs.map(_legIdentity).toList(), savedLegs)) {
+      continue;
+    }
+    if (match != null) return rows.first;
+    match = row;
+  }
+  // A previously selected ride may have been removed by the vehicle cap.
+  return match ?? rows.first;
+}
+
+Object _legIdentity(routing.Leg leg) => (
+  leg.mode,
+  leg.route?.id,
+  leg.route?.gtfsId,
+  leg.displayName,
+  leg.startTime,
+  leg.endTime,
+  leg.encodedPoints,
+  leg.tripPatternId,
+  leg.directionId,
+  leg.fromPlace?.stopId,
+  leg.toPlace?.stopId,
+);
+
 /// Cubit for managing route planning state.
 ///
 /// If [repository] is not provided, uses [HomeScreenRepositoryImpl] by default.
@@ -96,10 +133,21 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
     return result;
   }
 
-  Future<void> _restoreAcceptedPersistence() async {
-    await _repository.savePlan(_persistedPlan);
-    await _repository.saveSelectedItinerary(_persistedSelection);
+  Future<void> _savePair(
+    routing.Plan? plan,
+    routing.Itinerary? selection,
+  ) async {
+    final repository = _repository;
+    if (repository is HomeScreenRepositoryImpl) {
+      await repository.savePlanAndSelection(plan, selection);
+    } else {
+      await repository.savePlan(plan);
+      await repository.saveSelectedItinerary(selection);
+    }
   }
+
+  Future<void> _restoreAcceptedPersistence() =>
+      _savePair(_persistedPlan, _persistedSelection);
 
   RoutePlannerCubit({
     HomeScreenRepository? repository,
@@ -154,36 +202,40 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
   }
 
   /// Initialize and load saved state.
-  Future<void> initialize() async {
+  Future<void> initialize() {
     final generation = _generation;
+    return _serializePersistence(() => _restore(generation));
+  }
+
+  Future<void> _restore(int generation) async {
     await _repository.initialize();
 
-    final fromPlace = await _repository.getFromPlace();
-    final toPlace = await _repository.getToPlace();
-    final plan = await _repository.getPlan();
-    var selectedItinerary = await _repository.getSelectedItinerary();
+    final repository = _repository;
+    final saved = repository is HomeScreenRepositoryImpl
+        ? await repository.readPlanAndSelection()
+        : (
+            plan: await repository.getPlan(),
+            selection: await repository.getSelectedItinerary(),
+          );
+    final fromPlace = await repository.getFromPlace();
+    final toPlace = await repository.getToPlace();
     if (!_isCurrent(generation)) return;
 
-    _persistedPlan = plan;
+    final plan = saved.plan;
+    final shapedPlan = plan != null ? _groupPlanItineraries(plan) : null;
+    final selectedItinerary = _matchSelection(
+      shapedPlan?.itineraries,
+      saved.selection,
+    );
+    _persistedPlan = shapedPlan;
     _persistedSelection = selectedItinerary;
 
-    final shapedPlan = plan != null ? _groupPlanItineraries(plan) : null;
-    // A plan saved by an older version may carry a selection the vehicle
-    // cap has since dropped — the map would draw a ride the list no
-    // longer shows. Fall back to the best remaining row.
-    final itineraries = shapedPlan?.itineraries;
-    if (itineraries != null &&
-        selectedItinerary != null &&
-        !itineraries.contains(selectedItinerary)) {
-      selectedItinerary = itineraries.isNotEmpty ? itineraries.first : null;
-    }
-
     emit(
-      state.copyWith(
-        fromPlace: fromPlace,
-        toPlace: toPlace,
-        plan: shapedPlan,
-        selectedItinerary: selectedItinerary,
+      state.copyWithNullable(
+        fromPlace: Optional(fromPlace),
+        toPlace: Optional(toPlace),
+        plan: Optional(shapedPlan),
+        selectedItinerary: Optional(selectedItinerary),
       ),
     );
   }
@@ -241,8 +293,7 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
   Future<void> clearPlan() async {
     final generation = _invalidateRequest();
     await _serializePersistence(() async {
-      await _repository.savePlan(null);
-      await _repository.saveSelectedItinerary(null);
+      await _savePair(null, null);
       _persistedPlan = null;
       _persistedSelection = null;
     });
@@ -427,12 +478,7 @@ class RoutePlannerCubit extends Cubit<RoutePlannerState> {
 
       await _serializePersistence(() async {
         if (!_isCurrent(generation)) return;
-        await _repository.savePlan(plan);
-        if (!_isCurrent(generation)) {
-          await _restoreAcceptedPersistence();
-          return;
-        }
-        await _repository.saveSelectedItinerary(selectedItinerary);
+        await _savePair(plan, selectedItinerary);
         if (!_isCurrent(generation)) {
           await _restoreAcceptedPersistence();
           return;

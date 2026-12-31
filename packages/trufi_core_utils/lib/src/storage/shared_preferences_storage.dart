@@ -33,7 +33,7 @@ class SharedPreferencesStorage implements StorageService {
 
   @override
   Future<void> write(String key, String value) async {
-    await prefs.setString(key, value);
+    await _checkResult(prefs.setString(key, value));
     _log('write', key, value);
   }
 
@@ -46,8 +46,19 @@ class SharedPreferencesStorage implements StorageService {
 
   @override
   Future<void> delete(String key) async {
-    await prefs.remove(key);
+    await _checkResult(prefs.remove(key));
     _log('delete', key, null);
+  }
+
+  // SharedPreferences updates its cache before the platform confirms the
+  // write. Reload it on failure so a retry cannot verify a cache-only value.
+  Future<void> _checkResult(Future<bool> operation) async {
+    try {
+      if (!await operation) throw StateError('Preference update rejected');
+    } catch (_) {
+      await prefs.reload();
+      rethrow;
+    }
   }
 
   @override
